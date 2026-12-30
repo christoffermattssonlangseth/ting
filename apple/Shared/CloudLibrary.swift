@@ -5,12 +5,29 @@ import Foundation
 /// "dataless" file blocks when read), and other devices' change logs are fetched as soon as iCloud
 /// announces them.
 enum CloudLibrary {
-    static func hasLogs(_ lib: URL) -> Bool {
-        let ops = (try? FileManager.default.contentsOfDirectory(atPath: lib.appendingPathComponent("ops").path)) ?? []
-        return ops.contains { $0.hasSuffix(".jsonl") || $0.hasSuffix(".jsonl.icloud") }
+    // MARK: Moving a local library into iCloud (once)
+
+    /// True when the folder holds anything of the owner's: any file but hidden ones (sync
+    /// bookkeeping). The change logs alone don't tell: a library where only sources were chosen or
+    /// pieces dismissed has just ting.json. One that can't be listed counts, so the move is tried.
+    static func hasFiles(_ lib: URL) -> Bool {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: lib.path) else { return false }
+        var unreadable = false
+        guard let e = fm.enumerator(at: lib, includingPropertiesForKeys: [.isDirectoryKey], options: [],
+                                    errorHandler: { _, _ in unreadable = true; return true }) else { return true }
+        for case let u as URL in e where !u.lastPathComponent.hasPrefix(".") {
+            if (try? u.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory != true { return true }
+        }
+        return unreadable
     }
 
-    // MARK: Moving a local library into iCloud (once)
+    /// Moves the local library into iCloud if this device has one. Blocks: off the main thread.
+    static func moveIfNeeded(from local: URL, to cloud: URL, backup: URL, report: (String) -> Void = { _ in }) {
+        guard hasFiles(local) else { return }
+        report("Moving your library into iCloud…")
+        moveLocalLibrary(from: local, to: cloud, backup: backup)
+    }
 
     /// Moves the library this device kept locally into iCloud: every file is copied (into a
     /// temporary name, then into place), and checked against the original; change logs that are

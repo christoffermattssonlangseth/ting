@@ -40,11 +40,9 @@ enum Storage {
         let result: (url: URL, inCloud: Bool)
         if let cloud = iCloudURL() {
             try? FileManager.default.createDirectory(at: cloud, withIntermediateDirectories: true)
-            if CloudLibrary.hasLogs(localLibraryURL) {
-                report("Moving your library into iCloud…")
-                CloudLibrary.moveLocalLibrary(from: localLibraryURL, to: cloud,
-                                              backup: support.appendingPathComponent("Library before iCloud", isDirectory: true))
-            }
+            CloudLibrary.moveIfNeeded(from: localLibraryURL, to: cloud,
+                                      backup: support.appendingPathComponent("Library before iCloud", isDirectory: true),
+                                      report: report)
             result = (cloud, true)
         } else {
             result = (localLibraryURL, false)
