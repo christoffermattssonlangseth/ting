@@ -1,7 +1,14 @@
 import SwiftUI
+import LuntaReaderKit
 
 @main
 struct TingApp: App {
+    init() {
+        // the reading view's words: "Find in Piece", "End of piece", "check it against the piece"
+        ReaderWords.item = "piece"
+        ReaderWords.app = "Ting"
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()

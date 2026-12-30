@@ -16,7 +16,7 @@ struct SettingsView: View {
             Section {
                 SummarySettingToggle()
             } footer: {
-                Text(SummarySettingToggle.explanation)
+                Text("A few sentences on what the piece argues, at the top of the reading view. Written on this device by Apple Intelligence and kept with the piece. Summaries can be wrong: check them against the piece.")
             }
             Section("About") {
                 VStack(alignment: .leading, spacing: 8) {
