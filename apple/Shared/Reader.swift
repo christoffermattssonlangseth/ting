@@ -85,6 +85,8 @@ struct PieceReader: View {
     @State private var listening: Bool
     @AppStorage("readerTheme") private var themeName = ReaderTheme.automatic.rawValue
     @AppStorage("readerFontScale") private var fontScale = 1.0
+    /// Turn pages instead of scrolling (LuntaReaderKit's PageTurn), remembered.
+    @AppStorage("readerPaged") private var paged = false
     /// A highlight tapped in the page: another colour, or Remove.
     @State private var tapped: String?
     @Environment(\.scenePhase) private var phase
@@ -103,7 +105,7 @@ struct PieceReader: View {
         ZStack {
             if let page = theme.page { page.ignoresSafeArea() }
             ReaderPage(url: URL(fileURLWithPath: book.combined), readAccess: URL(fileURLWithPath: book.dir),
-                       fontScale: fontScale, theme: theme, controller: controller)
+                       fontScale: fontScale, theme: theme, paged: paged, controller: controller)
                 .ignoresSafeArea(edges: .bottom)
             if controller.pageGone || controller.pageStuck {
                 VStack(spacing: 12) {
@@ -199,6 +201,9 @@ struct PieceReader: View {
                 Button { fontScale = ReaderTextSize.step(fontScale, by: 1) } label: { Label("Larger Text", systemImage: "textformat.size.larger") }
                     .disabled(ReaderTextSize.atLargest(fontScale))
                 Button("Actual Size") { fontScale = 1 }.disabled(fontScale == 1)
+                Divider()
+                Toggle(isOn: $paged) { Label("Turn Pages", systemImage: "book") }
+                    .help(paged ? "Scroll instead of turning pages" : "Turn pages (swipe, or the arrow keys and space)")
                 Divider()
                 Picker("Theme", selection: $themeName) {
                     ForEach(ReaderTheme.allCases) { Text($0.name).tag($0.rawValue) }
@@ -334,7 +339,7 @@ struct ListenBar: View {
 /// card, find, pages (scrolling; its script also sets the text size) and the "drawn" signal last.
 @MainActor
 private func readerConfiguration(_ controller: ReaderPageController, theme: ReaderTheme, fontScale: Double,
-                                 coordinator: ReaderPageCoordinator) -> WKWebViewConfiguration {
+                                 paging: PagedState, coordinator: ReaderPageCoordinator) -> WKWebViewConfiguration {
     let cfg = WKWebViewConfiguration()
     cfg.onlyLuntasScripts()   // the piece's own scripts never run (ReaderLinks.swift)
     cfg.websiteDataStore = .nonPersistent()
@@ -352,11 +357,11 @@ private func readerConfiguration(_ controller: ReaderPageController, theme: Read
     #if os(iOS)
     ucc.addUserScript(WKUserScript(source: "window.luntaFindZone = [0.18, 0.55];" + ReaderAssets.findJS, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
     ucc.addUserScript(WKUserScript(source: "document.documentElement.style.setProperty('--m-scale', '\(fontScale)');", injectionTime: .atDocumentStart, forMainFrameOnly: true))
-    coordinator.paging = cfg.addPaging(PagedState(on: false, top: 0, bottom: 34, native: true))
     #else
     ucc.addUserScript(WKUserScript(source: ReaderAssets.findJS, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
-    coordinator.paging = cfg.addPaging(PagedState(on: false, top: 30, bottom: 40, native: false))
     #endif
+    coordinator.paging = cfg.addPaging(paging)
+    coordinator.applied = paging
     cfg.addDrawnSignal(controller)   // (last: after the other scripts)
     return cfg
 }
@@ -366,12 +371,23 @@ private func readerConfiguration(_ controller: ReaderPageController, theme: Read
 final class ReaderPageCoordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     weak var controller: ReaderPageController?
     var paging: PageMessageHandler?
+    /// The page mode (and its margins) the page has now.
+    var applied: PagedState?
     var theme: ReaderTheme = .automatic
     var textScale: Double = 1
     var loaded: URL?
     private var lastGone = Date.distantPast
 
     func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {}
+
+    /// Turns pages on or off, or moves their margins, if that changed.
+    @MainActor
+    func apply(_ state: PagedState, to v: WKWebView) {
+        guard state != applied else { return }
+        applied = state
+        paging?.state = state
+        v.evaluateJavaScript(state.call)
+    }
 
     @MainActor
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
@@ -405,6 +421,13 @@ final class ReaderPageCoordinator: NSObject, WKScriptMessageHandler, WKNavigatio
 /// The text selection menu: Highlight and its colours (ReaderMenuAction).
 final class TingReaderWebView: WKWebView {
     weak var controller: ReaderPageController?
+    /// The view's safe area changed (it came into a window, the bars moved): pages' margins again.
+    var onInsets: ((WKWebView) -> Void)?
+
+    override func safeAreaInsetsDidChange() {
+        super.safeAreaInsetsDidChange()
+        onInsets?(self)
+    }
 
     override func buildMenu(with builder: UIMenuBuilder) {
         super.buildMenu(with: builder)
@@ -433,17 +456,44 @@ private struct ReaderPage: UIViewRepresentable {
     let readAccess: URL
     let fontScale: Double
     let theme: ReaderTheme
+    let paged: Bool
     let controller: ReaderPageController
 
     func makeCoordinator() -> ReaderPageCoordinator { ReaderPageCoordinator() }
+
+    /// Pages' margins in CSS pixels: clear of the bars above the page and the home indicator, with
+    /// room for the page number (as Lunta's reader on the iPhone).
+    private func pagedState(_ v: UIView?) -> PagedState {
+        let inset = v?.safeAreaInsets ?? .zero
+        let bottom = max(v?.window?.safeAreaInsets.bottom ?? 34, inset.bottom, 12)
+        return PagedState(on: paged, top: inset.top + 14, bottom: bottom + 22, native: true)
+    }
+
+    /// The scroll view pages sideways in page mode (the script lays the text out in columns).
+    private func configureScroll(_ sv: UIScrollView) {
+        guard sv.isPagingEnabled != paged else { return }
+        sv.isPagingEnabled = paged
+        sv.contentInsetAdjustmentBehavior = paged ? .never : .automatic
+        sv.alwaysBounceVertical = !paged
+        sv.showsVerticalScrollIndicator = !paged
+        sv.isDirectionalLockEnabled = paged
+    }
 
     func makeUIView(context: Context) -> WKWebView {
         let c = context.coordinator
         c.controller = controller
         c.theme = theme
         c.textScale = fontScale
-        let v = TingReaderWebView(frame: .zero, configuration: readerConfiguration(controller, theme: theme, fontScale: fontScale, coordinator: c))
+        let v = TingReaderWebView(frame: .zero, configuration: readerConfiguration(controller, theme: theme, fontScale: fontScale,
+                                                                                  paging: pagedState(nil), coordinator: c))
         v.controller = controller
+        // the margins come from where the page is on screen, known once it's in a window
+        v.onInsets = { [weak c] v in
+            guard let c, let state = c.applied else { return }
+            let now = PagedState(on: state.on, top: v.safeAreaInsets.top + 14,
+                                 bottom: max(v.window?.safeAreaInsets.bottom ?? 34, v.safeAreaInsets.bottom, 12) + 22, native: true)
+            c.apply(now, to: v)
+        }
         controller.webView = v
         v.isOpaque = false
         v.backgroundColor = .clear
@@ -453,6 +503,7 @@ private struct ReaderPage: UIViewRepresentable {
         v.scrollView.showsHorizontalScrollIndicator = false
         v.scrollView.minimumZoomScale = 1
         v.scrollView.maximumZoomScale = 1
+        configureScroll(v.scrollView)
         controller.load(url, into: v, readAccess: readAccess)
         c.loaded = url
         return v
@@ -473,6 +524,8 @@ private struct ReaderPage: UIViewRepresentable {
             c.textScale = fontScale
             v.evaluateJavaScript("luntaSetTextScale(\(fontScale))")
         }
+        configureScroll(v.scrollView)
+        c.apply(pagedState(v), to: v)
         if c.loaded != url {
             c.loaded = url
             controller.load(url, into: v, readAccess: readAccess)
@@ -550,15 +603,23 @@ private struct ReaderPage: NSViewRepresentable {
     let readAccess: URL
     let fontScale: Double
     let theme: ReaderTheme
+    let paged: Bool
     let controller: ReaderPageController
 
     func makeCoordinator() -> ReaderPageCoordinator { ReaderPageCoordinator() }
+
+    /// Pages' margins in CSS pixels (the page is zoomed by the text size), as Lunta's Mac reader.
+    private func pagedState(_ zoom: Double) -> PagedState {
+        let z = max(zoom, 0.5)
+        return PagedState(on: paged, top: 30 / z, bottom: 40 / z, native: false)
+    }
 
     func makeNSView(context: Context) -> WKWebView {
         let c = context.coordinator
         c.controller = controller
         c.theme = theme
-        let v = TingReaderWebView(frame: .zero, configuration: readerConfiguration(controller, theme: theme, fontScale: fontScale, coordinator: c))
+        let v = TingReaderWebView(frame: .zero, configuration: readerConfiguration(controller, theme: theme, fontScale: fontScale,
+                                                                                  paging: pagedState(fontScale), coordinator: c))
         v.controller = controller
         v.setValue(false, forKey: "drawsBackground")
         v.navigationDelegate = c
@@ -582,6 +643,13 @@ private struct ReaderPage: NSViewRepresentable {
             v.appearance = Self.appearance(theme)
         }
         if v.pageZoom != fontScale { v.pageZoom = fontScale }
+        let state = pagedState(fontScale)
+        if state != c.applied {
+            let turnedOn = state.on && c.applied?.on != true
+            c.apply(state, to: v)
+            // the arrow keys and space go to the page
+            if turnedOn { v.window?.makeFirstResponder(v) }
+        }
         if c.loaded != url {
             c.loaded = url
             controller.load(url, into: v, readAccess: readAccess)
