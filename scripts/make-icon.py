@@ -25,8 +25,8 @@ def stones(fill, speaker):
                    f'fill="{speaker if i == SPEAKER else fill}"/>')
     return "\n".join(out)
 
-def svg(top, bottom, fill, speaker, shadow, frame=False, flood="#2a0705"):
-    bg = '<rect width="1024" height="1024" fill="url(#bg)"/>'
+def svg(top, bottom, fill, speaker, shadow, frame=False, flood="#2a0705", clear=False):
+    bg = '<rect width="1024" height="1024" fill="url(#bg)"/>' if not clear else ""
     art = f'  {bg}\n  <g filter="url(#shadow)">\n{stones(fill, speaker)}\n  </g>'
     if frame:  # the Mac's: a rounded tile with room around it
         art = ('  <g transform="translate(100 100) scale(0.8047)"><g clip-path="url(#tile)">\n' + art + "\n  </g></g>")
@@ -49,7 +49,10 @@ def svg(top, bottom, fill, speaker, shadow, frame=False, flood="#2a0705"):
 light = ("#c64434", "#8a2219", "#fbf4e8", "#f2b45a", 0.4)
 FILES = {
     "logo": svg(*light),
-    "logo-dark": svg("#150b0a", "#040202", "#e9ddcb", "#f2b45a", 0.6, flood="#000000"),
+    # on iOS's own charcoal, for showing it elsewhere
+    "logo-dark": svg("#313131", "#141414", "#e9ddcb", "#f2b45a", 0.4, flood="#000000"),
+    # the dark app icon has no background: iOS puts its charcoal behind it, as behind the others
+    "logo-dark-icon": svg("", "", "#e9ddcb", "#f2b45a", 0.4, flood="#000000", clear=True),
     "logo-tinted": svg("#1c1c1c", "#0c0c0c", "#9a9a9a", "#ffffff", 0.5, flood="#000000"),
     "logo-mac": svg(*light, frame=True),
 }
@@ -64,7 +67,7 @@ def png(name, px, out):
 for old in ICONS.glob("*.png"):
     old.unlink()
 images = []
-for name, out, look in (("logo", "icon-1024.png", None), ("logo-dark", "icon-1024-dark.png", "dark"),
+for name, out, look in (("logo", "icon-1024.png", None), ("logo-dark-icon", "icon-1024-dark.png", "dark"),
                         ("logo-tinted", "icon-1024-tinted.png", "tinted")):
     png(name, 1024, out)
     image = {"idiom": "universal", "platform": "ios", "size": "1024x1024", "filename": out}
