@@ -20,12 +20,20 @@ enum CloudLibrary {
     /// already is then the same and skipped). Blocks: off the main thread.
     static func moveLocalLibrary(from local: URL, to cloud: URL, backup: URL) {
         let fm = FileManager.default
-        guard let e = fm.enumerator(at: local, includingPropertiesForKeys: [.isRegularFileKey], options: []) else { return }
         var all = true
+        // a folder that can't be listed: its files aren't across, so the local library must stay
+        guard let e = fm.enumerator(at: local, includingPropertiesForKeys: [.isRegularFileKey, .isDirectoryKey], options: [],
+                                    errorHandler: { u, error in
+            NSLog("Ting: %@ couldn't be read for the move into iCloud: %@", u.lastPathComponent, "\(error)")
+            all = false
+            return true
+        }) else { return }
         var backedUp = 0
         let base = local.resolvingSymlinksInPath().path
         for case let u as URL in e {
-            guard (try? u.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true else { continue }
+            guard let kind = try? u.resourceValues(forKeys: [.isRegularFileKey, .isDirectoryKey]) else { all = false; continue }
+            if kind.isDirectory == true { continue }
+            guard kind.isRegularFile == true else { all = false; continue }
             var rel = u.resolvingSymlinksInPath().path
             guard rel.hasPrefix(base) else { all = false; continue }
             rel.removeFirst(base.count)
