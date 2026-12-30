@@ -3,6 +3,8 @@ import LuntaCore
 import LuntaReaderKit
 #if os(iOS)
 import UIKit
+#else
+import IOKit
 #endif
 
 // The reading view's store (ReaderStore, LuntaReaderKit) for Ting, kept as Lunta keeps it so a piece
@@ -190,7 +192,8 @@ struct FoundSpot {
         let kind = spot.device
         let same = kind == ReadingPlaces.deviceLabel
         guard ofKind > 1 || same else { return "your \(kind)" }
-        if let m = spot.model, !m.isEmpty { return "your \(m)" }
+        // two of a kind told apart by their models (Lunta's whereSaved): "your MacBook Air"
+        if let m = spot.model, !m.isEmpty, m != ReadingPlaces.deviceModel { return "your \(m)" }
         return same ? "your other \(kind)" : "one of your \(kind)s"
     }
 }
@@ -208,6 +211,9 @@ final class ReadingPlaces {
     #else
     static let deviceLabel = UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"
     #endif
+
+    /// This device's model, for telling two of a kind apart (`ReadingSpot.model`), as Lunta records it.
+    static let deviceModel: String? = DeviceModel.name
 
     private func folder(_ root: URL) -> URL { root.appendingPathComponent("positions", isDirectory: true) }
     private var ownName: String { "\(Storage.deviceID).json" }
@@ -227,6 +233,7 @@ final class ReadingPlaces {
         spot.offset = offset
         spot.at = Date()
         spot.device = Self.deviceLabel
+        spot.model = Self.deviceModel
         all[paper] = spot
         mine = all
         let dir = folder(root), name = ownName
@@ -281,5 +288,53 @@ final class ReadingPlaces {
     nonisolated static func read(_ url: URL) -> [String: ReadingSpot] {
         guard let d = try? Data(contentsOf: url) else { return [:] }
         return (try? JSONDecoder().decode([String: ReadingSpot].self, from: d)) ?? [:]
+    }
+}
+
+/// This device's model as people know it, without the name its owner gave it (Lunta's DeviceModel,
+/// ReadingSpot.swift): "MacBook Pro" from the Mac's product name ("MacBook Pro (14-inch, 2021)", in
+/// the I/O registry on Apple silicon) or else its model identifier ("MacBookPro18,3"). Nil where
+/// neither says (an iPhone's or iPad's would take a table of every model, as in Lunta): two devices
+/// of one kind are then "your other iPhone".
+enum DeviceModel {
+    static var name: String? {
+        #if os(macOS)
+        if let product = productName, let n = name(forProduct: product) { return n }
+        var size = 0
+        guard sysctlbyname("hw.model", nil, &size, nil, 0) == 0, size > 0 else { return nil }
+        var buf = [CChar](repeating: 0, count: size)
+        guard sysctlbyname("hw.model", &buf, &size, nil, 0) == 0 else { return nil }
+        let id = String(decoding: buf.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+        return name(forIdentifier: id)
+        #else
+        return nil
+        #endif
+    }
+
+    #if os(macOS)
+    private static var productName: String? {
+        let entry = IORegistryEntryFromPath(kIOMainPortDefault, "IODeviceTree:/product")
+        guard entry != 0 else { return nil }
+        defer { IOObjectRelease(entry) }
+        guard let data = IORegistryEntryCreateCFProperty(entry, "product-name" as CFString, kCFAllocatorDefault, 0)?
+                .takeRetainedValue() as? Data else { return nil }
+        return String(decoding: data.prefix { $0 != 0 }, as: UTF8.self)
+    }
+    #endif
+
+    /// "MacBook Pro (14-inch, 2021)" → "MacBook Pro"; nil for what isn't a Mac's.
+    static func name(forProduct product: String) -> String? {
+        let family = product.split(separator: "(", maxSplits: 1).first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
+        guard family.hasPrefix("Mac") || family.hasPrefix("iMac"), family.count <= 24 else { return nil }
+        return family
+    }
+
+    /// "MacBookAir10,1" → "MacBook Air"; nil for "Mac14,2" and what isn't a Mac's.
+    static func name(forIdentifier id: String) -> String? {
+        let names = [("MacBookPro", "MacBook Pro"), ("MacBookAir", "MacBook Air"), ("MacBook", "MacBook"),
+                     ("iMacPro", "iMac Pro"), ("iMac", "iMac"), ("Macmini", "Mac mini"), ("MacPro", "Mac Pro")]
+        guard let n = names.first(where: { id.hasPrefix($0.0) }) else { return nil }
+        let rest = id.dropFirst(n.0.count)
+        return rest.first.map { $0.isNumber } ?? false ? n.1 : nil
     }
 }
