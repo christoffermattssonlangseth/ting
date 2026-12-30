@@ -117,6 +117,23 @@ final class TingReaderStore: ReaderStore {
         try? lib.deleteAnnotation(paper: paperID, id: id)
     }
 
+    func annotation(_ paperID: String, id: String) -> Annotation? {
+        annotations(paperID).first { $0.id == id }
+    }
+
+    /// Saves a highlight as it is (a new one, or one put back with its id): a note if it has one.
+    @discardableResult
+    func save(_ a: Annotation) -> Annotation? {
+        var a = a
+        if a.kind == .highlight || a.kind == .note {
+            a.kind = a.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .highlight : .note
+        }
+        do { return try lib.saveAnnotation(a: a) } catch {
+            NSLog("Ting: highlight not saved: %@", "\(error)")
+            return nil
+        }
+    }
+
     /// A highlight's colour changed (kept as Lunta keeps it: the same annotation, saved again).
     func recolor(_ paperID: String, id: String, to color: HighlightColor) {
         guard var a = annotations(paperID).first(where: { $0.id == id }) else { return }

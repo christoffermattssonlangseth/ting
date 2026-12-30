@@ -55,7 +55,14 @@ struct ReaderHost: View {
 /// Ting's side of the page (LuntaReaderKit's ReaderPageController). Ting has none of Lunta's own
 /// kinds of page message (figures, explanations, the title page), so it adds nothing yet.
 @MainActor
-final class TingReaderController: ReaderPageController {}
+final class TingReaderController: ReaderPageController {
+    /// Edit Note… on a highlight (the Mac's right-click menu).
+    var onEditNote: ((String) -> Void)?
+    /// Remove Highlight (the Mac's right-click menu).
+    var onRemove: ((String) -> Void)?
+    /// iPhone: the device was shaken (Undo).
+    var onShake: (() -> Void)?
+}
 
 /// One piece in the reading view.
 struct PieceReader: View {
@@ -69,6 +76,12 @@ struct PieceReader: View {
     @StateObject private var summary = SummaryMaker()
     @StateObject private var find = PaperFind()
     @StateObject private var narrator: Narrator
+    @StateObject private var editor = HighlightEditor()
+    /// A highlight's note being written.
+    @State private var noteDraft: NoteDraft?
+    @State private var showingHighlights = false
+    /// iPhone: shaken, "Undo Highlight?"
+    @State private var askUndo = false
     @State private var listening: Bool
     @AppStorage("readerTheme") private var themeName = ReaderTheme.automatic.rawValue
     @AppStorage("readerFontScale") private var fontScale = 1.0
@@ -110,15 +123,30 @@ struct PieceReader: View {
         }
         #if os(macOS)
         .modifier(ReaderFindHooks(find: find, backend: controller, webView: controller.webView))
+        .background(ReaderUndoKeys(undo: editor.undo))
         #endif
         .toolbar { tools }
         .confirmationDialog("Highlight", isPresented: Binding(get: { tapped != nil }, set: { if !$0 { tapped = nil } })) {
             if let id = tapped {
+                Button(editor.annotation(id)?.note.isEmpty == false ? "Edit Note…" : "Add Note…") { editNote(id) }
                 ForEach(HighlightColor.allCases) { c in
-                    Button(c.name) { recolor(id, c) }
+                    Button(c.name) { editor.recolor(id, c) }
                 }
-                Button("Remove Highlight", role: .destructive) { remove(id) }
+                Button("Remove Highlight", role: .destructive) { editor.remove(id) }
             }
+        }
+        .sheet(item: $noteDraft) { d in
+            NoteEditor(draft: d) { text in editor.setNote(d.id, text) }
+        }
+        .sheet(isPresented: $showingHighlights) {
+            HighlightsList(highlights: store.highlights(paperID), missing: controller.missingAnnotations,
+                           reveal: { controller.revealHighlight($0) },
+                           editNote: { id in DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { editNote(id) } },
+                           remove: { editor.remove($0) })
+        }
+        .alert("Undo \(editor.undoName)?", isPresented: $askUndo) {
+            Button("Undo") { editor.undoLast() }
+            Button("Cancel", role: .cancel) {}
         }
         .onAppear(perform: wire)
         .onDisappear {
@@ -136,13 +164,29 @@ struct PieceReader: View {
 
     @ToolbarContentBuilder
     private var tools: some ToolbarContent {
+        #if os(iOS)
+        ToolbarItem(placement: .primaryAction) {
+            if editor.canUndo {
+                Button { editor.undoLast() } label: { Label("Undo \(editor.undoName)", systemImage: "arrow.uturn.backward") }
+            }
+        }
+        #endif
         ToolbarItemGroup(placement: .primaryAction) {
             Menu {
                 ForEach(HighlightColor.allCases) { c in
-                    Button(c.name) { Task { await highlight(c) } }
+                    Button(c.name) { Task { await editor.highlightSelection(c) } }
                 }
+                Divider()
+                Button { Task { await addNote() } } label: { Label("Add Note…", systemImage: "note.text.badge.plus") }
+                Divider()
+                Button { showingHighlights = true } label: { Label("Highlights and Notes", systemImage: "list.bullet.rectangle") }
+                #if os(macOS)
+                Divider()
+                Button("Undo \(editor.undoName)") { editor.undoLast() }.disabled(!editor.canUndo)
+                Button("Redo") { editor.redoLast() }.disabled(!editor.canRedo)
+                #endif
             } label: { Label("Highlight", systemImage: "highlighter") }
-            .help("Highlight the selected text")
+            .help("Highlight the selected text, add a note, or see the piece's highlights")
             Button { find.shown ? find.close() : find.open() } label: { Label("Find", systemImage: "magnifyingglass") }
                 .help("Find in this piece")
             Button { listening ? stopListening() : startListening() } label: {
@@ -182,47 +226,38 @@ struct PieceReader: View {
             summary.pageReady(id, store: store, controller: controller)
             if NowPlaying.shared.narrator(for: id) === narrator { follow(narrator, controller) }
         }
+        editor.use(store, paper: id, controller: controller)
+        let editor = editor
         controller.onMenu = { action in
-            if case .highlight(let c) = action { Task { await highlight(c) } }
+            switch action {
+            case .highlight(let c): Task { await editor.highlightSelection(c) }
+            case .note: Task { await addNote() }
+            case .explain: break
+            }
         }
         controller.onAnnotation = { ann in
             guard !ann.hasPrefix("__") else { return }
             tapped = ann
         }
-        controller.onRecolor = { ann, c in recolor(ann, c) }
+        controller.onRecolor = { ann, c in editor.recolor(ann, c) }
+        controller.onEditNote = { ann in editNote(ann) }
+        controller.onRemove = { ann in editor.remove(ann) }
+        controller.onShake = { if editor.canUndo { askUndo = true } }
         position.onSettled = { [weak find] in find?.pageSettled() }
         find.use(controller)
     }
 
     // MARK: Highlights
 
-    /// Highlights the selection; one that overlaps highlights already there becomes one with them
-    /// (their notes kept), as in Lunta.
-    private func highlight(_ color: HighlightColor) async {
-        guard let sel = await controller.pageSelection(), !sel.quote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        var passage = sel
-        var notes: [String] = []
-        if sel.location == "epub", let (ids, merged) = await controller.mergeRange(sel) {
-            let olds = store.annotations(paperID).filter { ids.contains($0.id) && $0.location == "epub" }
-            if !olds.isEmpty {
-                passage = merged
-                notes = olds.map { $0.note.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
-                for o in olds { store.removeHighlight(paperID, id: o.id) }
-            }
-        }
-        _ = store.addHighlight(paperID, passage, color: color, note: notes.joined(separator: "\n\n"))
-        controller.clearSelection()
-        controller.showHighlights(paperID, from: store)
+    /// Add Note…: the selection highlighted (yellow, or as one with highlights it overlaps), then its note.
+    private func addNote() async {
+        guard let a = await editor.highlightSelection(.yellow) else { return }
+        noteDraft = NoteDraft(id: a.id, quote: a.quote, note: a.note)
     }
 
-    private func remove(_ id: String) {
-        store.removeHighlight(paperID, id: id)
-        controller.showHighlights(paperID, from: store)
-    }
-
-    private func recolor(_ id: String, _ c: HighlightColor) {
-        store.recolor(paperID, id: id, to: c)
-        controller.showHighlights(paperID, from: store)
+    private func editNote(_ id: String) {
+        guard let a = editor.annotation(id) else { return }
+        noteDraft = NoteDraft(id: a.id, quote: a.quote, note: a.note)
     }
 
     // MARK: Listen
@@ -380,7 +415,16 @@ final class TingReaderWebView: WKWebView {
         let colors = UIMenu(title: "Color", image: UIImage(systemName: "paintpalette"), children: HighlightColor.allCases.map { c in
             UIAction(title: c.name) { [weak self] _ in self?.controller?.onMenu?(.highlight(c)) }
         })
-        builder.insertChild(UIMenu(title: "", options: .displayInline, children: [hl, colors]), atStartOfMenu: .root)
+        let note = UIAction(title: "Add Note", image: UIImage(systemName: "note.text.badge.plus")) { [weak self] _ in
+            self?.controller?.onMenu?(.note)
+        }
+        builder.insertChild(UIMenu(title: "", options: .displayInline, children: [hl, colors, note]), atStartOfMenu: .root)
+    }
+
+    /// Shake to undo the last highlight change (the reader asks first, as iOS does).
+    override func motionEnded(_ motion: UIEvent.EventSubtype, with event: UIEvent?) {
+        if motion == .motionShake, let c = controller as? TingReaderController, let shake = c.onShake { shake(); return }
+        super.motionEnded(motion, with: event)
     }
 }
 
@@ -454,7 +498,10 @@ final class TingReaderWebView: WKWebView {
         }
         let colors = NSMenuItem(title: "Highlight in Color", action: nil, keyEquivalent: "")
         colors.submenu = sub
+        let note = NSMenuItem(title: "Add Note…", action: #selector(addNote), keyEquivalent: "")
+        note.target = self
         menu.insertItem(.separator(), at: 0)
+        menu.insertItem(note, at: 0)
         menu.insertItem(colors, at: 0)
         menu.insertItem(hl, at: 0)
         if let id = controller?.contextAnnotation, controller?.onRecolor != nil {
@@ -467,9 +514,25 @@ final class TingReaderWebView: WKWebView {
             }
             let item = NSMenuItem(title: "Change Highlight Color", action: nil, keyEquivalent: "")
             item.submenu = re
+            let edit = NSMenuItem(title: "Edit Note…", action: #selector(editNote(_:)), keyEquivalent: "")
+            edit.target = self; edit.representedObject = id
+            let remove = NSMenuItem(title: "Remove Highlight", action: #selector(removeHighlight(_:)), keyEquivalent: "")
+            remove.target = self; remove.representedObject = id
             menu.insertItem(.separator(), at: 0)
+            menu.insertItem(remove, at: 0)
             menu.insertItem(item, at: 0)
+            menu.insertItem(edit, at: 0)
         }
+    }
+
+    @objc private func addNote() { controller?.onMenu?(.note) }
+    @objc private func editNote(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String else { return }
+        (controller as? TingReaderController)?.onEditNote?(id)
+    }
+    @objc private func removeHighlight(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String else { return }
+        (controller as? TingReaderController)?.onRemove?(id)
     }
 
     @objc private func highlightYellow() { controller?.onMenu?(.highlight(.yellow)) }
