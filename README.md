@@ -1,6 +1,38 @@
 # Ting
 
-A free iPhone and Mac reader for opinion pieces, with Lunta’s reading view, highlights, read-aloud and AI summaries.
+A free iPhone, iPad and Mac reader for opinion pieces. A *ting* was the old Norse assembly where matters were argued out.
+
+Ting gathers opinion pieces from newspapers and journals into one feed and opens them in a calm reading view. It shows free-to-read pieces by default.
+
+- **Sources:** The Guardian, Fokus, Dagens industri, NRK Ytring, VG, Aftenposten, Nature, Science and Cell. Turn each on or off.
+- **Any other site:** add it by address. Ting finds its feed, or watches the page for new links.
+- **Your subscriptions:** sign in on the site's own page. Ting never sees the password; the site's cookies stay in the device's Keychain.
+- **Reading:** highlights and notes with undo, find, themes, text size, and scrolling or turning pages.
+- **Listen:** pieces read aloud, also with the iPhone's screen locked.
+- **Summaries:** what the writer argues, in the piece's own language, made on the device with Apple Intelligence.
+- **Sync:** the library is kept in your iCloud Drive and shared by your devices.
+
+**Status:** early development (0.1.0), not released. Building needs a checkout of [Lunta](https://github.com/christoffermattssonlangseth/lunta) with its `LuntaReaderKit` package (branch `readerkit`, not published yet) at `../karolinska/projects/Lunta-wt-readerkit`.
+
+## Build
+
+You need Xcode, [XcodeGen](https://github.com/yonaskolb/XcodeGen) and Rust with the targets `aarch64-apple-ios`, `aarch64-apple-ios-sim` and `aarch64-apple-darwin`.
+
+```sh
+cargo fetch --locked      # once: the scripts build offline
+scripts/build-core.sh     # the Rust core as a Swift package
+cd apple && xcodegen      # makes Ting.xcodeproj
+open Ting.xcodeproj       # schemes TingiOS and TingMac
+```
+
+To run it on a device, set your own development team, bundle IDs and iCloud container in `apple/project.yml` and `apple/Shared/Storage.swift`.
+
+## Tests
+
+```sh
+cargo test --offline -p ting-core   # the feed, on recorded responses
+scripts/test-cloud-move.sh          # moving a local library into iCloud
+```
 
 ## Core
 
@@ -34,5 +66,5 @@ Feed settings, history and items live in `<library>/ting.json`. Validators, 4xx 
 - The feed is home (`Shared/FeedView.swift`); `Shared/FeedCenter.swift` opens the library and the `Feed`, refreshes and opens pieces (by DOI through the core, else the page as an EPUB through Paper2EpubKit).
 - Sign-in (`Shared/SignIn.swift`, `Shared/CookieJar.swift`): the site's own page in a web view; Done keeps that site's cookies in the Keychain and turns on its login. `CookieJar` is the core's `CookieSource`. No password is read or kept.
 - `ReaderHost` (`Shared/Reader.swift`) shows a piece in LuntaReaderKit's reading view.
-- The library lives in iCloud Drive (`iCloud.com.cmlangseth.ting`, Documents/Library), shared by the Mac and iPhone as Lunta shares its own; without iCloud it is in Application Support. A library kept locally before is moved in once (copied, checked, then removed). `Shared/Storage.swift`, `Shared/CloudLibrary.swift`.
+- The library lives in iCloud Drive (`iCloud.com.cmlangseth.ting`, Documents/Library), shared by the Mac and iPhone as Lunta shares its own; without iCloud it is in Application Support. A library kept locally before is moved in once (copied, checked, then removed). `scripts/test-cloud-move.sh` tests the move. `Shared/Storage.swift`, `Shared/CloudLibrary.swift`.
 - `scripts/make-icon.py` draws the placeholder icon.
