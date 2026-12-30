@@ -1,0 +1,6 @@
+target/
+.DS_Store
+*.xcodeproj/
+DerivedData/
+apple/TingCore/TingCoreFFI.xcframework/
+apple/TingCore/Sources/TingCore/TingCore.swift
