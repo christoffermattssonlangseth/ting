@@ -1,10 +1,11 @@
 import SwiftUI
 import WebKit
 import LuntaCore
+import LuntaReaderKit
 
-/// Where a piece is read. A stand-in until LuntaReaderKit's reader (Lunta's reading view with
-/// highlights, read-aloud and summaries) is extracted: swap `SimpleReader` for it here and nothing
-/// else changes. Takes the paper id in Ting's library.
+/// Where a piece is read: Lunta's reading view (LuntaReaderKit) on the piece's EPUB, with
+/// highlights, the reading place, find, read-aloud and the AI Summary card. Takes the paper id in
+/// Ting's library.
 struct ReaderHost: View {
     let paperID: String
     @ObservedObject private var center = FeedCenter.shared
@@ -13,8 +14,10 @@ struct ReaderHost: View {
 
     var body: some View {
         Group {
-            if let book {
-                SimpleReader(book: book)
+            if let book, let lib = center.lib {
+                PieceReader(paperID: paperID, book: book, store: TingReaderStore.store(for: lib),
+                            shareURL: paper.flatMap { URL(string: $0.meta.url) })
+                    .id(paperID)
             } else if let problem {
                 ContentUnavailableView("Can’t show this piece", systemImage: "doc.questionmark", description: Text(problem))
             } else {
@@ -25,13 +28,6 @@ struct ReaderHost: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
-        .toolbar {
-            if let url = paper.flatMap({ URL(string: $0.meta.url) }) {
-                ToolbarItem(placement: .primaryAction) {
-                    ShareLink(item: url, subject: Text(paper?.meta.title ?? "")) { Label("Share", systemImage: "square.and.arrow.up") }
-                }
-            }
-        }
         .task(id: paperID) { await load() }
     }
 
@@ -51,72 +47,477 @@ struct ReaderHost: View {
     }
 }
 
-/// The unpacked EPUB's combined chapters in a web view, with a reading style.
-struct SimpleReader: View {
+/// Ting's side of the page (LuntaReaderKit's ReaderPageController). Ting has none of Lunta's own
+/// kinds of page message (figures, explanations, the title page), so it adds nothing yet.
+@MainActor
+final class TingReaderController: ReaderPageController {}
+
+/// One piece in the reading view.
+struct PieceReader: View {
+    let paperID: String
     let book: EpubBook
-    var body: some View { ReaderWebView(file: URL(fileURLWithPath: book.combined), dir: URL(fileURLWithPath: book.dir)) }
-}
+    let store: TingReaderStore
+    let shareURL: URL?
 
-private let readerCSS = """
-:root { color-scheme: light dark; }
-html { -webkit-text-size-adjust: 100%; }
-body { font: -apple-system-body; font-family: ui-serif, Georgia, serif; font-size: 19px; line-height: 1.55;
-       max-width: 38em; margin: 0 auto; padding: 1.2em 1.1em 4em; }
-h1, h2, h3, h4 { font-family: -apple-system, system-ui, sans-serif; line-height: 1.25; }
-img, svg, figure { max-width: 100%; height: auto; }
-figure { margin: 1.2em 0; }
-figcaption { font-size: 0.85em; opacity: 0.75; }
-a { color: #b8332a; }
-@media (prefers-color-scheme: dark) { body { background: #1c1c1e; color: #e8e6e3; } a { color: #ff7b6e; } }
-"""
+    @StateObject private var controller = TingReaderController()
+    @StateObject private var position = PositionKeeper()
+    @StateObject private var summary = SummaryMaker()
+    @StateObject private var find = PaperFind()
+    @StateObject private var narrator: Narrator
+    @State private var listening: Bool
+    @AppStorage("readerTheme") private var themeName = ReaderTheme.automatic.rawValue
+    @AppStorage("readerFontScale") private var fontScale = 1.0
+    /// A highlight tapped in the page: another colour, or Remove.
+    @State private var tapped: String?
+    @Environment(\.scenePhase) private var phase
 
-private func readerConfiguration() -> WKWebViewConfiguration {
-    let c = WKWebViewConfiguration()
-    let js = "var s=document.createElement('style');s.textContent=`\(readerCSS)`;document.head.appendChild(s);"
-    c.userContentController.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
-    // the book is local; nothing it links to opens inside the reader
-    c.websiteDataStore = .nonPersistent()
-    return c
-}
+    init(paperID: String, book: EpubBook, store: TingReaderStore, shareURL: URL?) {
+        self.paperID = paperID; self.book = book; self.store = store; self.shareURL = shareURL
+        // this piece is being read aloud (its reader was left): take the narration over
+        let playing = NowPlaying.shared.narrator(for: paperID)
+        _narrator = StateObject(wrappedValue: playing ?? Narrator())
+        _listening = State(initialValue: playing != nil)
+    }
 
-/// Links open in the browser, not in the reader.
-final class ReaderNavigation: NSObject, WKNavigationDelegate {
-    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
-        guard let url = action.request.url else { return .cancel }
-        if url.isFileURL { return .allow }
-        if action.navigationType == .linkActivated {
-            #if os(iOS)
-            await UIApplication.shared.open(url)
-            #else
-            NSWorkspace.shared.open(url)
-            #endif
+    private var theme: ReaderTheme { ReaderTheme(rawValue: themeName) ?? .automatic }
+
+    var body: some View {
+        ZStack {
+            if let page = theme.page { page.ignoresSafeArea() }
+            ReaderPage(url: URL(fileURLWithPath: book.combined), readAccess: URL(fileURLWithPath: book.dir),
+                       fontScale: fontScale, theme: theme, controller: controller)
+                .ignoresSafeArea(edges: .bottom)
+            if controller.pageGone || controller.pageStuck {
+                VStack(spacing: 12) {
+                    Text(controller.pageGone ? "This piece couldn’t be shown." : "This piece is taking a long time to open.")
+                    Button("Try Again") { controller.retryPage() }
+                }
+                .padding()
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+            } else if !controller.pageDrawn {
+                ProgressView("Opening…")
+            }
         }
-        return .cancel
+        .modifier(FindOverlay(find: find, theme: theme))
+        .overlay(alignment: .top) { ResumeNote(text: position.note).animation(.easeOut, value: position.note) }
+        .safeAreaInset(edge: .bottom) {
+            if listening { ListenBar(narrator: narrator, stop: stopListening) }
+        }
+        #if os(macOS)
+        .modifier(ReaderFindHooks(find: find, backend: controller, webView: controller.webView))
+        #endif
+        .toolbar { tools }
+        .confirmationDialog("Highlight", isPresented: Binding(get: { tapped != nil }, set: { if !$0 { tapped = nil } })) {
+            if let id = tapped {
+                ForEach(HighlightColor.allCases) { c in
+                    Button(c.name) { recolor(id, c) }
+                }
+                Button("Remove Highlight", role: .destructive) { remove(id) }
+            }
+        }
+        .onAppear(perform: wire)
+        .onDisappear {
+            position.stop(paperID, controller: controller)
+            summary.stop()
+            find.close()
+            NowPlaying.shared.readerDisappeared()
+            // the narration plays on (NowPlaying holds it); the page no longer follows it
+            narrator.onHighlight = nil
+        }
+        .onChange(of: phase) { _, p in
+            if p != .active { position.saveNow(paperID, controller: controller) }
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var tools: some ToolbarContent {
+        ToolbarItemGroup(placement: .primaryAction) {
+            Menu {
+                ForEach(HighlightColor.allCases) { c in
+                    Button(c.name) { Task { await highlight(c) } }
+                }
+            } label: { Label("Highlight", systemImage: "highlighter") }
+            .help("Highlight the selected text")
+            Button { find.shown ? find.close() : find.open() } label: { Label("Find", systemImage: "magnifyingglass") }
+                .help("Find in this piece")
+            Button { listening ? stopListening() : startListening() } label: {
+                Label(listening ? "Stop Listening" : "Listen", systemImage: listening ? "speaker.slash" : "headphones")
+            }
+            .help("Read aloud")
+            Menu {
+                Button { fontScale = ReaderTextSize.step(fontScale, by: -1) } label: { Label("Smaller Text", systemImage: "textformat.size.smaller") }
+                    .disabled(ReaderTextSize.atSmallest(fontScale))
+                Button { fontScale = ReaderTextSize.step(fontScale, by: 1) } label: { Label("Larger Text", systemImage: "textformat.size.larger") }
+                    .disabled(ReaderTextSize.atLargest(fontScale))
+                Button("Actual Size") { fontScale = 1 }.disabled(fontScale == 1)
+                Divider()
+                Picker("Theme", selection: $themeName) {
+                    ForEach(ReaderTheme.allCases) { Text($0.name).tag($0.rawValue) }
+                }
+                .pickerStyle(.inline)
+            } label: { Label("Text and Theme", systemImage: "textformat.size") }
+            if let shareURL {
+                ShareLink(item: shareURL, subject: Text(store.paperInfo(paperID)?.title ?? "")) {
+                    Label("Share", systemImage: "square.and.arrow.up")
+                }
+            }
+        }
+    }
+
+    // MARK: Wiring
+
+    private func wire() {
+        NowPlaying.shared.readerAppeared()
+        let id = paperID, store = store
+        let controller = controller, position = position, summary = summary, find = find, narrator = narrator
+        controller.onPageReady = { [weak controller] in
+            guard let controller else { return }
+            controller.showHighlights(id, from: store)
+            position.pageReady(id, store: store, controller: controller)
+            summary.pageReady(id, store: store, controller: controller)
+            if NowPlaying.shared.narrator(for: id) === narrator { follow(narrator, controller) }
+        }
+        controller.onMenu = { action in
+            if case .highlight(let c) = action { Task { await highlight(c) } }
+        }
+        controller.onAnnotation = { ann in
+            guard !ann.hasPrefix("__") else { return }
+            tapped = ann
+        }
+        controller.onRecolor = { ann, c in recolor(ann, c) }
+        position.onSettled = { [weak find] in find?.pageSettled() }
+        find.use(controller)
+    }
+
+    // MARK: Highlights
+
+    /// Highlights the selection; one that overlaps highlights already there becomes one with them
+    /// (their notes kept), as in Lunta.
+    private func highlight(_ color: HighlightColor) async {
+        guard let sel = await controller.pageSelection(), !sel.quote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        var passage = sel
+        var notes: [String] = []
+        if sel.location == "epub", let (ids, merged) = await controller.mergeRange(sel) {
+            let olds = store.annotations(paperID).filter { ids.contains($0.id) && $0.location == "epub" }
+            if !olds.isEmpty {
+                passage = merged
+                notes = olds.map { $0.note.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+                for o in olds { store.removeHighlight(paperID, id: o.id) }
+            }
+        }
+        _ = store.addHighlight(paperID, passage, color: color, note: notes.joined(separator: "\n\n"))
+        controller.clearSelection()
+        controller.showHighlights(paperID, from: store)
+    }
+
+    private func remove(_ id: String) {
+        store.removeHighlight(paperID, id: id)
+        controller.showHighlights(paperID, from: store)
+    }
+
+    private func recolor(_ id: String, _ c: HighlightColor) {
+        store.recolor(paperID, id: id, to: c)
+        controller.showHighlights(paperID, from: store)
+    }
+
+    // MARK: Listen
+
+    private func startListening() {
+        Task {
+            let items = await controller.narrationItems()
+            guard !items.isEmpty else { return }
+            narrator.setLanguage(await controller.pageLanguage())
+            narrator.load(items, title: store.paperInfo(paperID)?.title ?? "")
+            narrator.paperID = paperID
+            follow(narrator, controller)
+            listening = true
+            if let first = await controller.firstVisibleID(), let i = items.firstIndex(where: { $0.id == first }), i > 0 {
+                narrator.play(from: i)
+            } else {
+                narrator.play(from: 0)
+            }
+        }
+    }
+
+    /// The page follows the voice, and a tapped paragraph is read from.
+    private func follow(_ narrator: Narrator, _ controller: ReaderPageController) {
+        narrator.onHighlight = { [weak controller] id in controller?.highlight(id) }
+        controller.onTapParagraph = { [weak narrator] id in narrator?.play(fromID: id) }
+        controller.setListening(true)
+        if narrator.items.indices.contains(narrator.index) { controller.highlight(narrator.items[narrator.index].id) }
+    }
+
+    private func stopListening() {
+        narrator.stop()
+        controller.setListening(false)
+        controller.onTapParagraph = nil
+        listening = false
+    }
+}
+
+/// The player under the page while listening.
+struct ListenBar: View {
+    @ObservedObject var narrator: Narrator
+    let stop: () -> Void
+
+    var body: some View {
+        HStack(spacing: 16) {
+            Button { narrator.previous() } label: { Image(systemName: "backward.fill") }
+                .accessibilityLabel("Previous Paragraph")
+            Button { narrator.toggle() } label: { Image(systemName: narrator.playing ? "pause.fill" : "play.fill").font(.title3) }
+                .accessibilityLabel(narrator.playing ? "Pause" : "Play")
+            Button { narrator.next() } label: { Image(systemName: "forward.fill") }
+                .accessibilityLabel("Next Paragraph")
+            VStack(alignment: .leading, spacing: 2) {
+                Text(narrator.title).font(.footnote.weight(.medium)).lineLimit(1)
+                if let note = narrator.note ?? narrator.languageNote {
+                    Text(note).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                } else {
+                    ProgressView(value: narrator.progress).progressViewStyle(.linear)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button(action: stop) { Image(systemName: "xmark") }
+                .accessibilityLabel("Stop Listening")
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 18).padding(.vertical, 10)
+        .background(.regularMaterial, in: Capsule())
+        .padding(.horizontal, 12).padding(.bottom, 8)
+    }
+}
+
+// MARK: - The web view
+
+/// The reading view's page, wired as Lunta's readers wire theirs (EpubWebView, EpubWebViewIOS):
+/// only the reader's own scripts, the reading style, narration, theme, highlights, the Summary
+/// card, find, pages (scrolling; its script also sets the text size) and the "drawn" signal last.
+@MainActor
+private func readerConfiguration(_ controller: ReaderPageController, theme: ReaderTheme, fontScale: Double,
+                                 coordinator: ReaderPageCoordinator) -> WKWebViewConfiguration {
+    let cfg = WKWebViewConfiguration()
+    cfg.onlyLuntasScripts()   // the piece's own scripts never run (ReaderLinks.swift)
+    cfg.websiteDataStore = .nonPersistent()
+    let ucc = cfg.userContentController
+    ucc.addUserScript(WKUserScript(source: ReaderAssets.basicStyleScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+    ucc.addUserScript(WKUserScript(source: ReaderAssets.trackingJS, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+    ucc.addUserScript(WKUserScript(source: ReaderAssets.narrationJS, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+    ucc.add(coordinator, name: "pos")
+    let narr = NarrationMessageHandler()
+    narr.controller = controller
+    ucc.add(narr, name: "narr")
+    ucc.addUserScript(WKUserScript(source: theme.js, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+    cfg.addHighlights(controller)
+    cfg.addSummary(controller)
+    #if os(iOS)
+    ucc.addUserScript(WKUserScript(source: "window.luntaFindZone = [0.18, 0.55];" + ReaderAssets.findJS, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+    ucc.addUserScript(WKUserScript(source: "document.documentElement.style.setProperty('--m-scale', '\(fontScale)');", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+    coordinator.paging = cfg.addPaging(PagedState(on: false, top: 0, bottom: 34, native: true))
+    #else
+    ucc.addUserScript(WKUserScript(source: ReaderAssets.findJS, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+    coordinator.paging = cfg.addPaging(PagedState(on: false, top: 30, bottom: 40, native: false))
+    #endif
+    cfg.addDrawnSignal(controller)   // (last: after the other scripts)
+    return cfg
+}
+
+/// The page's "pos" messages (the heading at the top; Ting has no contents list to follow it) and
+/// its navigation: links open in the browser, never in the reader (ReaderLinks.decision).
+final class ReaderPageCoordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
+    weak var controller: ReaderPageController?
+    var paging: PageMessageHandler?
+    var theme: ReaderTheme = .automatic
+    var textScale: Double = 1
+    var loaded: URL?
+    private var lastGone = Date.distantPast
+
+    func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {}
+
+    @MainActor
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
+        let d = ReaderLinks.decision(url: action.request.url, linkActivated: action.navigationType == .linkActivated,
+                                     fromMainFrame: action.sourceFrame.isMainFrame, intoMainFrame: action.targetFrame?.isMainFrame ?? true)
+        switch d {
+        case .allow: return .allow
+        case .cancel, .lunta: return .cancel
+        case .openOutside:
+            if let url = action.request.url {
+                #if os(iOS)
+                await UIApplication.shared.open(url)
+                #else
+                NSWorkspace.shared.open(url)
+                #endif
+            }
+            return .cancel
+        }
+    }
+
+    /// The web process ended (out of memory): loaded again, or, twice in a short time, the reader says so.
+    @MainActor
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        if Date().timeIntervalSince(lastGone) < 30 { controller?.pageGone = true; return }
+        lastGone = Date()
+        controller?.retryPage()
     }
 }
 
 #if os(iOS)
-private struct ReaderWebView: UIViewRepresentable {
-    let file: URL, dir: URL
-    func makeCoordinator() -> ReaderNavigation { ReaderNavigation() }
-    func makeUIView(context: Context) -> WKWebView {
-        let w = WKWebView(frame: .zero, configuration: readerConfiguration())
-        w.navigationDelegate = context.coordinator
-        w.loadFileURL(file, allowingReadAccessTo: dir)
-        return w
+/// The text selection menu: Highlight and its colours (ReaderMenuAction).
+final class TingReaderWebView: WKWebView {
+    weak var controller: ReaderPageController?
+
+    override func buildMenu(with builder: UIMenuBuilder) {
+        super.buildMenu(with: builder)
+        guard controller?.onMenu != nil else { return }
+        let hl = UIAction(title: "Highlight", image: UIImage(systemName: "highlighter")) { [weak self] _ in
+            self?.controller?.onMenu?(.highlight(.yellow))
+        }
+        let colors = UIMenu(title: "Color", image: UIImage(systemName: "paintpalette"), children: HighlightColor.allCases.map { c in
+            UIAction(title: c.name) { [weak self] _ in self?.controller?.onMenu?(.highlight(c)) }
+        })
+        builder.insertChild(UIMenu(title: "", options: .displayInline, children: [hl, colors]), atStartOfMenu: .root)
     }
-    func updateUIView(_ view: WKWebView, context: Context) {}
+}
+
+private struct ReaderPage: UIViewRepresentable {
+    let url: URL
+    let readAccess: URL
+    let fontScale: Double
+    let theme: ReaderTheme
+    let controller: ReaderPageController
+
+    func makeCoordinator() -> ReaderPageCoordinator { ReaderPageCoordinator() }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let c = context.coordinator
+        c.controller = controller
+        c.theme = theme
+        c.textScale = fontScale
+        let v = TingReaderWebView(frame: .zero, configuration: readerConfiguration(controller, theme: theme, fontScale: fontScale, coordinator: c))
+        v.controller = controller
+        controller.webView = v
+        v.isOpaque = false
+        v.backgroundColor = .clear
+        v.navigationDelegate = c
+        v.overrideUserInterfaceStyle = Self.style(theme)
+        v.scrollView.alwaysBounceHorizontal = false
+        v.scrollView.showsHorizontalScrollIndicator = false
+        v.scrollView.minimumZoomScale = 1
+        v.scrollView.maximumZoomScale = 1
+        controller.load(url, into: v, readAccess: readAccess)
+        c.loaded = url
+        return v
+    }
+
+    static func style(_ t: ReaderTheme) -> UIUserInterfaceStyle {
+        switch t.scheme { case .some(.dark): return .dark; case .some(.light): return .light; default: return .unspecified }
+    }
+
+    func updateUIView(_ v: WKWebView, context: Context) {
+        let c = context.coordinator
+        if c.theme != theme {
+            c.theme = theme
+            v.evaluateJavaScript(theme.js)
+            v.overrideUserInterfaceStyle = Self.style(theme)
+        }
+        if c.textScale != fontScale {
+            c.textScale = fontScale
+            v.evaluateJavaScript("luntaSetTextScale(\(fontScale))")
+        }
+        if c.loaded != url {
+            c.loaded = url
+            controller.load(url, into: v, readAccess: readAccess)
+        }
+    }
 }
 #else
-private struct ReaderWebView: NSViewRepresentable {
-    let file: URL, dir: URL
-    func makeCoordinator() -> ReaderNavigation { ReaderNavigation() }
-    func makeNSView(context: Context) -> WKWebView {
-        let w = WKWebView(frame: .zero, configuration: readerConfiguration())
-        w.navigationDelegate = context.coordinator
-        w.loadFileURL(file, allowingReadAccessTo: dir)
-        return w
+/// The text selection menu: Highlight, its colours, and Change Highlight Color on a highlight.
+final class TingReaderWebView: WKWebView {
+    weak var controller: ReaderPageController?
+
+    override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
+        super.willOpenMenu(menu, with: event)
+        guard controller?.onMenu != nil else { return }
+        let hl = NSMenuItem(title: "Highlight", action: #selector(highlightYellow), keyEquivalent: "")
+        hl.target = self
+        let sub = NSMenu()
+        for c in HighlightColor.allCases {
+            let i = NSMenuItem(title: c.name, action: #selector(highlightColor(_:)), keyEquivalent: "")
+            i.target = self; i.representedObject = c.rawValue
+            i.image = ColorSwatch.image(c)
+            sub.addItem(i)
+        }
+        let colors = NSMenuItem(title: "Highlight in Color", action: nil, keyEquivalent: "")
+        colors.submenu = sub
+        menu.insertItem(.separator(), at: 0)
+        menu.insertItem(colors, at: 0)
+        menu.insertItem(hl, at: 0)
+        if let id = controller?.contextAnnotation, controller?.onRecolor != nil {
+            let re = NSMenu()
+            for c in HighlightColor.allCases {
+                let i = NSMenuItem(title: c.name, action: #selector(recolor(_:)), keyEquivalent: "")
+                i.target = self; i.representedObject = [id, c.rawValue]
+                i.image = ColorSwatch.image(c)
+                re.addItem(i)
+            }
+            let item = NSMenuItem(title: "Change Highlight Color", action: nil, keyEquivalent: "")
+            item.submenu = re
+            menu.insertItem(.separator(), at: 0)
+            menu.insertItem(item, at: 0)
+        }
     }
-    func updateNSView(_ view: WKWebView, context: Context) {}
+
+    @objc private func highlightYellow() { controller?.onMenu?(.highlight(.yellow)) }
+    @objc private func highlightColor(_ sender: NSMenuItem) {
+        controller?.onMenu?(.highlight(HighlightColor(rawValue: sender.representedObject as? String ?? "") ?? .yellow))
+    }
+    @objc private func recolor(_ sender: NSMenuItem) {
+        guard let p = sender.representedObject as? [String], p.count == 2, let c = HighlightColor(rawValue: p[1]) else { return }
+        controller?.onRecolor?(p[0], c)
+    }
+}
+
+private struct ReaderPage: NSViewRepresentable {
+    let url: URL
+    let readAccess: URL
+    let fontScale: Double
+    let theme: ReaderTheme
+    let controller: ReaderPageController
+
+    func makeCoordinator() -> ReaderPageCoordinator { ReaderPageCoordinator() }
+
+    func makeNSView(context: Context) -> WKWebView {
+        let c = context.coordinator
+        c.controller = controller
+        c.theme = theme
+        let v = TingReaderWebView(frame: .zero, configuration: readerConfiguration(controller, theme: theme, fontScale: fontScale, coordinator: c))
+        v.controller = controller
+        v.setValue(false, forKey: "drawsBackground")
+        v.navigationDelegate = c
+        v.appearance = Self.appearance(theme)
+        v.pageZoom = fontScale
+        controller.webView = v
+        controller.load(url, into: v, readAccess: readAccess)
+        c.loaded = url
+        return v
+    }
+
+    static func appearance(_ t: ReaderTheme) -> NSAppearance? {
+        t.scheme.map { NSAppearance(named: $0 == .dark ? .darkAqua : .aqua) } ?? nil
+    }
+
+    func updateNSView(_ v: WKWebView, context: Context) {
+        let c = context.coordinator
+        if c.theme != theme {
+            c.theme = theme
+            v.evaluateJavaScript(theme.js)
+            v.appearance = Self.appearance(theme)
+        }
+        if v.pageZoom != fontScale { v.pageZoom = fontScale }
+        if c.loaded != url {
+            c.loaded = url
+            controller.load(url, into: v, readAccess: readAccess)
+        }
+    }
 }
 #endif

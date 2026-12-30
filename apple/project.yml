@@ -14,6 +14,9 @@ packages:
   # web page -> EPUB (no LuntaCore dependency)
   Paper2EpubKit:
     path: ../../karolinska/projects/Lunta-wt-readerkit/apple/Paper2EpubKit
+  # Lunta's reading view: highlights, reading place, find, read-aloud, the Summary card (no LuntaCore)
+  LuntaReaderKit:
+    path: ../../karolinska/projects/Lunta-wt-readerkit/apple/LuntaReaderKit
 
 settings:
   base:
@@ -35,6 +38,8 @@ targets:
         product: LuntaCore
       - package: Paper2EpubKit
         product: Paper2EpubKit
+      - package: LuntaReaderKit
+        product: LuntaReaderKit
     info:
       path: iOS/Info.plist
       properties:
@@ -68,6 +73,8 @@ targets:
         product: LuntaCore
       - package: Paper2EpubKit
         product: Paper2EpubKit
+      - package: LuntaReaderKit
+        product: LuntaReaderKit
     info:
       path: Mac/Info.plist
       properties:

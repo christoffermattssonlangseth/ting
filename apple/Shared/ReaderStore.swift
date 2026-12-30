@@ -1,0 +1,252 @@
+import Foundation
+import LuntaCore
+import LuntaReaderKit
+#if os(iOS)
+import UIKit
+#endif
+
+// The reading view's store (ReaderStore, LuntaReaderKit) for Ting, kept as Lunta keeps it so a piece
+// sent to Lunta later keeps its highlights, place and summary:
+// - highlights and notes: the library's annotations (the Rust core's op log), as Lunta's
+//   LibraryReaderStore saves them (location "epub", or "summary" in the Summary card);
+// - reading places: positions/<device>.json in the library folder (Lunta's ReadingPositions);
+// - the Summary card: summary.json in the paper's folder (Lunta's SummaryStore).
+
+@MainActor
+final class TingReaderStore: ReaderStore {
+    let lib: Library
+    private let root: URL
+
+    private static var made: (lib: Library, store: TingReaderStore)?
+
+    /// The store for the library (one per library); also where Highlight Sentence saves.
+    static func store(for lib: Library) -> TingReaderStore {
+        if let m = made, m.lib === lib { return m.store }
+        let s = TingReaderStore(lib)
+        made = (lib, s)
+        NowPlaying.shared.store = s
+        return s
+    }
+
+    private init(_ lib: Library) {
+        self.lib = lib
+        root = Storage.libraryURL()
+    }
+
+    func paperInfo(_ paperID: String) -> ReaderPaperInfo? {
+        guard let p = lib.paper(id: paperID) else { return nil }
+        return ReaderPaperInfo(title: p.meta.title, abstract: p.meta.abstractText, keptFromAI: p.keepFromAi)
+    }
+
+    // MARK: Reading place
+
+    func readingPlace(_ paperID: String) async -> ReaderPlace? {
+        guard let found = await ReadingPlaces.shared.find(paperID, root: root) else { return nil }
+        return ReaderPlace(offset: found.spot.offset, savedAt: found.spot.at, device: found.spot.device, savedOn: found.savedOn)
+    }
+
+    func restoredReadingPlace(_ paperID: String, _ place: ReaderPlace) {
+        ReadingPlaces.shared.restored(paperID, at: place.savedAt)
+    }
+
+    func saveReadingPlace(_ paperID: String, offset: Int, force: Bool, wait: Bool) {
+        ReadingPlaces.shared.save(paperID, offset: offset, root: root, force: force, wait: wait)
+    }
+
+    func whenReadingPlacesWritten(_ done: @escaping @MainActor () -> Void) {
+        ReadingPlaces.whenWritten(done)
+    }
+
+    // MARK: Summary card (summary.json beside the paper's EPUB, as Lunta's SummaryStore)
+
+    private func summaryURL(_ id: String) -> URL {
+        URL(fileURLWithPath: lib.expectedFilePath(id: id, kind: .epub)).deletingLastPathComponent().appendingPathComponent("summary.json")
+    }
+
+    func savedSummary(_ paperID: String) async -> PaperSummary? {
+        let u = summaryURL(paperID)
+        return await Task.detached(priority: .utility) {
+            guard let d = try? Data(contentsOf: u) else { return nil }
+            return PaperSummary.decode(d)
+        }.value
+    }
+
+    func saveSummary(_ summary: PaperSummary, for paperID: String) {
+        let u = summaryURL(paperID)
+        guard let d = summary.encoded() else { return }
+        Task.detached(priority: .utility) {
+            try? FileManager.default.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? d.write(to: u, options: .atomic)
+        }
+    }
+
+    /// A summary of the whole piece written in Lunta (an explanation that quotes no passage).
+    func hasWholePaperSummary(_ paperID: String) -> Bool {
+        lib.annotations(paper: paperID).contains { $0.kind == .explanation && $0.quote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+
+    var keptFromAIMessage: String { keptFromAiMessage() }
+
+    // MARK: Highlights
+
+    func annotations(_ paperID: String) -> [Annotation] { lib.annotations(paper: paperID) }
+
+    func highlights(_ paperID: String) -> [ReaderHighlight] {
+        annotations(paperID)
+            .filter { !($0.kind == .figureMark || $0.location == "figure") && !$0.quote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            .map(\.readerHighlight)
+    }
+
+    func addHighlight(_ paperID: String, _ selection: PageSelection, color: HighlightColor, note: String) -> ReaderHighlight? {
+        let hasNote = !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let a = Annotation(id: "", paperId: paperID, kind: hasNote ? .note : .highlight, color: color.rawValue,
+                           location: selection.location, position: String(selection.start), quote: selection.quote,
+                           prefix: selection.prefix, suffix: selection.suffix, note: note, created: 0, modified: 0,
+                           spans: selection.spans ?? "")
+        do { return try lib.saveAnnotation(a: a).readerHighlight } catch {
+            NSLog("Ting: highlight not saved: %@", "\(error)")
+            return nil
+        }
+    }
+
+    func removeHighlight(_ paperID: String, id: String) {
+        try? lib.deleteAnnotation(paper: paperID, id: id)
+    }
+
+    /// A highlight's colour changed (kept as Lunta keeps it: the same annotation, saved again).
+    func recolor(_ paperID: String, id: String, to color: HighlightColor) {
+        guard var a = annotations(paperID).first(where: { $0.id == id }) else { return }
+        a.color = color.rawValue
+        _ = try? lib.saveAnnotation(a: a)
+    }
+
+    // MARK: Read aloud
+
+    func highlightHeard(_ paperID: String, paragraph: String, heard: String, fraction: Double) async -> String? {
+        let lib = self.lib
+        do {
+            let a = try await Task.detached { try lib.highlightHeard(paper: paperID, paragraph: paragraph, heard: heard, fraction: fraction) }.value
+            return a.quote.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        } catch {
+            NSLog("Ting: Highlight Sentence: %@", "\(error)")
+            return nil
+        }
+    }
+}
+
+extension Annotation {
+    /// As the reading view draws it (Lunta's Annotation.readerHighlight).
+    var readerHighlight: ReaderHighlight {
+        let inSummary = location == PageSelection.summarySpace
+        return ReaderHighlight(id: id, color: color, quote: quote, prefix: prefix, suffix: suffix, note: note,
+                               start: location == "epub" || inSummary ? Int(position) ?? 0 : 0,
+                               inSummary: inSummary, isExplanation: kind == .explanation)
+    }
+}
+
+// MARK: - Reading places (Lunta's ReadingPositions: positions/<device>.json)
+
+/// One paper's place as each device writes it (Lunta's ReadingSpot: the same keys, so Lunta reads
+/// Ting's files and the other way round; the PDF's page fields are kept as they were).
+struct ReadingSpot: Codable, Equatable {
+    var offset: Int
+    var at: Date
+    var device: String
+    var model: String? = nil
+    var page: Int? = nil
+    var pageAt: Date? = nil
+    var pageY: Double? = nil
+}
+
+struct FoundSpot {
+    var spot: ReadingSpot
+    var mine: Bool
+    var ofKind: Int
+
+    /// "your Mac", "your other iPhone"; nil when saved on this device.
+    @MainActor var savedOn: String? {
+        guard !mine else { return nil }
+        let kind = spot.device
+        let same = kind == ReadingPlaces.deviceLabel
+        guard ofKind > 1 || same else { return "your \(kind)" }
+        if let m = spot.model, !m.isEmpty { return "your \(m)" }
+        return same ? "your other \(kind)" : "one of your \(kind)s"
+    }
+}
+
+@MainActor
+final class ReadingPlaces {
+    static let shared = ReadingPlaces()
+    private var mine: [String: ReadingSpot]?
+    private var root: URL?
+    private var restoredAt: [String: Date] = [:]
+    private nonisolated static let writer = DispatchQueue(label: "ting.positions", qos: .utility)
+
+    #if os(macOS)
+    static let deviceLabel = "Mac"
+    #else
+    static let deviceLabel = UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"
+    #endif
+
+    private func folder(_ root: URL) -> URL { root.appendingPathComponent("positions", isDirectory: true) }
+    private var ownName: String { "\(Storage.deviceID).json" }
+
+    private func own(_ root: URL) -> [String: ReadingSpot] {
+        if mine == nil || self.root != root { mine = Self.read(folder(root).appendingPathComponent(ownName)); self.root = root }
+        return mine ?? [:]
+    }
+
+    /// Small moves are skipped unless `force` (closing the piece, leaving the app).
+    func save(_ paper: String, offset: Int, root: URL, force: Bool, wait: Bool) {
+        var all = own(root)
+        let since = restoredAt[paper] ?? .distantPast
+        if !force, let old = all[paper], abs(old.offset - offset) < 40, old.at >= since { return }
+        if let old = all[paper], old.offset == offset, old.at >= since, Date().timeIntervalSince(old.at) < 2 { return }
+        var spot = all[paper] ?? ReadingSpot(offset: offset, at: Date(), device: Self.deviceLabel)
+        spot.offset = offset
+        spot.at = Date()
+        spot.device = Self.deviceLabel
+        all[paper] = spot
+        mine = all
+        let dir = folder(root), name = ownName
+        let data = try? JSONEncoder().encode(all)
+        let write: @Sendable () -> Void = {
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try? data?.write(to: dir.appendingPathComponent(name), options: .atomic)
+        }
+        if wait { Self.writer.sync(execute: write) } else { Self.writer.async(execute: write) }
+    }
+
+    static func whenWritten(_ done: @escaping @MainActor () -> Void) {
+        writer.async { DispatchQueue.main.async { MainActor.assumeIsolated { done() } } }
+    }
+
+    func restored(_ paper: String, at: Date) { restoredAt[paper] = at }
+
+    /// The newest reading-view place from any device.
+    func find(_ paper: String, root: URL) async -> FoundSpot? {
+        let dir = folder(root), ownName = self.ownName
+        let (best, bestMine, kinds) = await Task.detached(priority: .userInitiated) { () -> (ReadingSpot?, Bool, [String: Int]) in
+            let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
+            var best: ReadingSpot?, bestMine = false, kinds: [String: Int] = [:]
+            for u in files where u.pathExtension == "json" {
+                let all = Self.read(u)
+                let mine = u.lastPathComponent == ownName
+                if !mine, let kind = all.values.max(by: { $0.at < $1.at })?.device { kinds[kind, default: 0] += 1 }
+                if let s = all[paper], s.at > .distantPast, s.at > (best?.at ?? .distantPast) { (best, bestMine) = (s, mine) }
+            }
+            return (best, bestMine, kinds)
+        }.value
+        let allKinds = kinds.merging([Self.deviceLabel: 1]) { $0 + $1 }
+        if let m = own(root)[paper], m.at > .distantPast, m.at > (best?.at ?? .distantPast) {
+            return FoundSpot(spot: m, mine: true, ofKind: allKinds[m.device] ?? 1)
+        }
+        guard let best else { return nil }
+        return FoundSpot(spot: best, mine: bestMine, ofKind: allKinds[best.device] ?? 1)
+    }
+
+    nonisolated static func read(_ url: URL) -> [String: ReadingSpot] {
+        guard let d = try? Data(contentsOf: url) else { return [:] }
+        return (try? JSONDecoder().decode([String: ReadingSpot].self, from: d)) ?? [:]
+    }
+}

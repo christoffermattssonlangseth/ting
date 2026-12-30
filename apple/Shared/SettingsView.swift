@@ -1,4 +1,5 @@
 import SwiftUI
+import LuntaReaderKit
 
 /// Settings: the sources, and About.
 struct SettingsView: View {
@@ -11,6 +12,11 @@ struct SettingsView: View {
         Form {
             Section {
                 NavigationLink { SourcesView() } label: { Label("Sources", systemImage: "slider.horizontal.3") }
+            }
+            Section {
+                SummarySettingToggle()
+            } footer: {
+                Text(SummarySettingToggle.explanation)
             }
             Section("About") {
                 VStack(alignment: .leading, spacing: 8) {
