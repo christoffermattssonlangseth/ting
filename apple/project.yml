@@ -48,6 +48,9 @@ targets:
         CFBundleDisplayName: Ting
         UILaunchScreen: {}
         ITSAppUsesNonExemptEncryption: false
+        # Listen keeps reading with the screen locked or in another app (LuntaReaderKit's Narrator:
+        # the playback audio session and the lock screen's controls)
+        UIBackgroundModes: [audio]
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
     # the library in iCloud Drive (Shared/Storage.swift): automatic signing registers the container

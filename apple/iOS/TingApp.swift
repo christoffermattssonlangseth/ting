@@ -1,4 +1,5 @@
 import SwiftUI
+import LuntaReaderKit
 
 @main
 struct TingApp: App {
@@ -19,11 +20,19 @@ struct TingApp: App {
 /// The feed is home; a piece opens on top of it.
 struct RootView: View {
     @State private var path: [String] = []
+    @ObservedObject private var playing = NowPlaying.shared
 
     var body: some View {
         NavigationStack(path: $path) {
             FeedList { id in path = [id] }
                 .navigationDestination(for: String.self) { ReaderHost(paperID: $0) }
+                // a piece read aloud after its reader was left: its player under the feed
+                .safeAreaInset(edge: .bottom) {
+                    if let n = playing.narrator, playing.readersShown == 0 {
+                        ListenBar(narrator: n, stop: { n.stop() })
+                            .onTapGesture { if !n.paperID.isEmpty { path = [n.paperID] } }
+                    }
+                }
         }
     }
 }
