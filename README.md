@@ -26,3 +26,13 @@ let feed = Feed(library: library, libraryDir: root, localDir: local)
 - Install a thread-safe `CookieSource` with `setCookieSource(source:)`. Its `cookieHeader(host:)` returns a header value or nil. Only signed-in sites request cookies, limited to the original HTTPS origin. Their pieces carry `subscription`. Setting login to false removes those pieces until the next free check.
 
 Feed settings, history and items live in `<library>/ting.json`. Validators, 4xx pauses and the latest error stay in `<local>/ting-local.json`. The app owns the cookies.
+
+## App
+
+`apple/project.yml` (XcodeGen) makes `TingiOS` (iPhone and iPad, iOS 18) and `TingMac` (macOS 15). Run `cd apple && xcodegen` and open `Ting.xcodeproj`. Paper2EpubKit comes by path from `../karolinska/projects/Lunta-wt-readerkit/apple/Paper2EpubKit`.
+
+- The feed is home (`Shared/FeedView.swift`); `Shared/FeedCenter.swift` opens the library and the `Feed`, refreshes and opens pieces (by DOI through the core, else the page as an EPUB through Paper2EpubKit).
+- Sign-in (`Shared/SignIn.swift`, `Shared/CookieJar.swift`): the site's own page in a web view; Done keeps that site's cookies in the Keychain and turns on its login. `CookieJar` is the core's `CookieSource`. No password is read or kept.
+- `ReaderHost` (`Shared/Reader.swift`) shows a piece; it is a plain web view over the EPUB until LuntaReaderKit's reader replaces it.
+- The library lives in Application Support for now (`Shared/Storage.swift`, `useICloud`).
+- `scripts/make-icon.py` draws the placeholder icon.

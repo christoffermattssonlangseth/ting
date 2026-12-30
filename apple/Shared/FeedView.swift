@@ -1,0 +1,228 @@
+import SwiftUI
+import LuntaCore
+import TingCore
+
+/// The home screen: the pieces, new today first, then earlier; pull (or Refresh) for the latest.
+struct FeedList: View {
+    @ObservedObject private var center = FeedCenter.shared
+    /// A piece is ready to read (its paper id in the library).
+    var read: (String) -> Void
+    @State private var sources = false
+    @State private var settings = false
+
+    var body: some View {
+        List {
+            if let p = center.startProblem {
+                Text(p).foregroundStyle(.orange)
+            }
+            if let v = center.view {
+                if let p = v.problem {
+                    Section {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Label("Couldn’t get every list", systemImage: "exclamationmark.triangle")
+                                .font(.subheadline.weight(.semibold)).foregroundStyle(.orange)
+                            Text(p).font(.callout).foregroundStyle(.secondary)
+                            Button { Task { await center.run() } } label: { Label("Retry", systemImage: "arrow.clockwise") }
+                                .buttonStyle(.bordered).tint(.ting)
+                        }
+                        .padding(.vertical, 4)
+                    }
+                }
+                if v.items.isEmpty {
+                    Section {
+                        if !v.sources.contains(where: \.on) {
+                            Text("Every source is off.").font(.callout).foregroundStyle(.secondary)
+                            Button("Choose Sources…") { sources = true }.buttonStyle(.borderless).tint(.ting)
+                        } else {
+                            Text(center.running || v.lastRun == nil ? "Looking for the latest pieces…" : "No new pieces in the last ten days.")
+                                .font(.callout).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                let (today, earlier) = Self.split(v.items)
+                if !today.isEmpty {
+                    Section {
+                        ForEach(today) { FeedRowLink(item: $0, read: read) }
+                    } header: { Text("New Today") }
+                }
+                if !earlier.isEmpty {
+                    Section {
+                        ForEach(earlier) { FeedRowLink(item: $0, read: read) }
+                    } header: { Text("Earlier") } footer: {
+                        Text("Each piece comes straight from its site; Ting asks no other service. \(v.subtitle).")
+                    }
+                }
+            } else if center.startProblem == nil {
+                ProgressView().frame(maxWidth: .infinity)
+            }
+        }
+        #if os(iOS)
+        .listStyle(.insetGrouped)
+        #endif
+        .refreshable { await center.run() }
+        .navigationTitle("Ting")
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                if center.running {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Button { Task { await center.run() } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
+                        .help("Look for the latest pieces now")
+                        .keyboardShortcut("r", modifiers: .command)
+                }
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Button { sources = true } label: { Label("Sources", systemImage: "slider.horizontal.3") }
+                    .help("Choose where the pieces come from, add a site")
+            }
+            #if os(iOS)
+            ToolbarItem(placement: .topBarLeading) {
+                Button { settings = true } label: { Label("Settings", systemImage: "gearshape") }
+            }
+            #endif
+        }
+        .sheet(isPresented: $sources) {
+            NavigationStack {
+                SourcesView()
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { sources = false } } }
+            }
+            #if os(macOS)
+            .frame(minWidth: 480, minHeight: 520)
+            #endif
+        }
+        #if os(iOS)
+        .sheet(isPresented: $settings) {
+            NavigationStack {
+                SettingsView()
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { settings = false } } }
+            }
+        }
+        #endif
+    }
+
+    /// Published today (local date) and the rest.
+    static func split(_ items: [OpinionItemView]) -> ([OpinionItemView], [OpinionItemView]) {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        let today = f.string(from: Date())
+        return (items.filter { $0.date == today }, items.filter { $0.date != today })
+    }
+}
+
+/// A row that reads its piece when tapped (iPhone, iPad) or double-clicked (Mac).
+private struct FeedRowLink: View {
+    @ObservedObject private var center = FeedCenter.shared
+    let item: OpinionItemView
+    let read: (String) -> Void
+
+    var body: some View {
+        FeedRow(item: item, read: open)
+            .contentShape(Rectangle())
+            #if os(iOS)
+            .onTapGesture { open() }
+            #else
+            .onTapGesture(count: 2) { open() }
+            #endif
+            .swipeActions { Button("Not for Me", systemImage: "hand.thumbsdown") { center.dismiss(item) }.tint(.gray) }
+            .contextMenu { FeedItemMenu(item: item, read: open) }
+    }
+
+    private func open() {
+        Task { if let id = await center.prepare(item) { read(id) } }
+    }
+}
+
+/// A piece's secondary click or long press: Read, Open in Browser, Not for Me, Share.
+struct FeedItemMenu: View {
+    @ObservedObject private var center = FeedCenter.shared
+    @Environment(\.openURL) private var openURL
+    let item: OpinionItemView
+    let read: () -> Void
+
+    var body: some View {
+        Button("Read", systemImage: "book", action: read)
+        if let url = URL(string: item.link) {
+            Button("Open in Browser", systemImage: "safari") { openURL(url) }
+        }
+        Button("Not for Me", systemImage: "hand.thumbsdown") { center.dismiss(item) }
+        if let url = URL(string: item.link) {
+            Divider()
+            ShareLink(item: url, subject: Text(item.title)) { Label("Share…", systemImage: "square.and.arrow.up") }
+        }
+    }
+}
+
+/// One piece: its source and when, its title, who and what kind, its first lines, Read / Open in
+/// Browser / Share / Not for Me.
+struct FeedRow: View {
+    @ObservedObject private var center = FeedCenter.shared
+    @Environment(\.openURL) private var openURL
+    let item: OpinionItemView
+    let read: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Text(item.source).font(.caption.weight(.semibold)).foregroundStyle(Color.ting)
+                if let w = item.when { Text(w).font(.caption).foregroundStyle(.secondary) }
+                if item.subscription {
+                    Text("Subscription")
+                        .font(.caption2.weight(.medium)).foregroundStyle(.secondary)
+                        .padding(.horizontal, 6).padding(.vertical, 1)
+                        .background(Capsule().strokeBorder(.secondary.opacity(0.5)))
+                        .help("From a site you signed in to")
+                } else if item.mayNeedAccess {
+                    Label("May need access", systemImage: "lock")
+                        .font(.caption2).foregroundStyle(.secondary)
+                        .help("A subscription or your institution’s access may be needed to read it")
+                }
+            }
+            .lineLimit(1)
+            Text(item.title).font(.headline).lineLimit(3)
+            if !item.byline.isEmpty { Text(item.byline).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+            if !item.summary.isEmpty { Text(item.summary).font(.subheadline).lineLimit(3) }
+            if let p = center.problem[item.key] { Text(p).font(.caption).foregroundStyle(.orange) }
+            HStack(spacing: 4) {
+                let busy = center.opening.contains(item.key)
+                Button(action: read) {
+                    HStack(spacing: 4) {
+                        if busy {
+                            ProgressView().controlSize(.mini).tint(.white)
+                        } else {
+                            Image(systemName: center.libraryID(item) == nil ? "book" : "checkmark.circle.fill")
+                        }
+                        Text(busy ? "Getting it…" : "Read")
+                    }
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                    .padding(.horizontal, 14).padding(.vertical, 6)
+                    .background(Capsule().fill(Color.ting))
+                    .fixedSize()
+                }
+                .buttonStyle(.borderless).disabled(busy)
+                .help("Read it in Ting (kept in your library)")
+                if let url = URL(string: item.link) {
+                    Button { openURL(url) } label: { icon("safari", Color.ting) }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("Open in Browser")
+                        .help("Open the piece in your browser")
+                    ShareLink(item: url, subject: Text(item.title)) { icon("square.and.arrow.up", Color.ting) }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("Share")
+                }
+                Spacer(minLength: 8)
+                Button { center.dismiss(item) } label: { icon("hand.thumbsdown", .secondary) }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Not for Me")
+                    .help("Not for me: hides it")
+            }
+        }
+        .padding(.vertical, 6)
+    }
+
+    private func icon(_ name: String, _ style: some ShapeStyle) -> some View {
+        Image(systemName: name).foregroundStyle(style)
+            .frame(minWidth: 40, minHeight: 32).contentShape(Rectangle())
+    }
+}

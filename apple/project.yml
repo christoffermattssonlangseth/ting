@@ -1,0 +1,93 @@
+# Generate the Xcode project with:  cd apple && xcodegen generate
+name: Ting
+options:
+  bundleIdPrefix: com.cmlangseth
+  deploymentTarget:
+    macOS: "15.0"
+    iOS: "18.0"
+  createIntermediateGroups: true
+
+packages:
+  # ting-core and Lunta's core, one xcframework (scripts/build-core.sh)
+  TingCore:
+    path: TingCore
+  # web page -> EPUB (no LuntaCore dependency)
+  Paper2EpubKit:
+    path: ../../karolinska/projects/Lunta-wt-readerkit/apple/Paper2EpubKit
+
+settings:
+  base:
+    DEVELOPMENT_TEAM: 7R6QL53THM
+    CODE_SIGN_STYLE: Automatic
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+
+targets:
+  TingiOS:
+    type: application
+    platform: iOS
+    sources: [iOS, Shared, Assets.xcassets]
+    dependencies:
+      - package: TingCore
+        product: TingCore
+      - package: TingCore
+        product: LuntaCore
+      - package: Paper2EpubKit
+        product: Paper2EpubKit
+    info:
+      path: iOS/Info.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDisplayName: Ting
+        UILaunchScreen: {}
+        ITSAppUsesNonExemptEncryption: false
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+    # TODO(iCloud): add the iCloud.com.cmlangseth.ting Documents container (entitlements below) once
+    # it is registered for the team, then turn on Storage.useICloud.
+    settings:
+      base:
+        PRODUCT_NAME: Ting
+        PRODUCT_BUNDLE_IDENTIFIER: com.cmlangseth.ting
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1,2"
+        OTHER_LDFLAGS: ["-lc++"]
+        # the Rust core is built for arm64 only (scripts/build-core.sh)
+        EXCLUDED_ARCHS[sdk=iphonesimulator*]: x86_64
+
+  TingMac:
+    type: application
+    platform: macOS
+    sources: [Mac, Shared, Assets.xcassets]
+    dependencies:
+      - package: TingCore
+        product: TingCore
+      - package: TingCore
+        product: LuntaCore
+      - package: Paper2EpubKit
+        product: Paper2EpubKit
+    info:
+      path: Mac/Info.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDisplayName: Ting
+        CFBundleName: Ting
+        LSApplicationCategoryType: public.app-category.news
+        NSHumanReadableCopyright: ""
+    entitlements:
+      path: Mac/Ting.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.network.client: true
+    settings:
+      base:
+        PRODUCT_NAME: Ting
+        PRODUCT_BUNDLE_IDENTIFIER: com.cmlangseth.ting.mac
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_HARDENED_RUNTIME: YES
+        OTHER_LDFLAGS: ["-lc++"]
+        # the Rust core is built for arm64 only (scripts/build-core.sh)
+        ARCHS: arm64
