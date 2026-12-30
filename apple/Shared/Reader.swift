@@ -89,6 +89,8 @@ struct PieceReader: View {
     @AppStorage("readerPaged") private var paged = false
     /// A highlight tapped in the page: another colour, or Remove.
     @State private var tapped: String?
+    /// iPhone, iPad: the bars are away while reading (scrolling down, turning pages), as in Lunta.
+    @State private var barsHidden = false
     @Environment(\.scenePhase) private var phase
 
     init(paperID: String, book: EpubBook, store: TingReaderStore, shareURL: URL?) {
@@ -105,8 +107,9 @@ struct PieceReader: View {
         ZStack {
             if let page = theme.page { page.ignoresSafeArea() }
             ReaderPage(url: URL(fileURLWithPath: book.combined), readAccess: URL(fileURLWithPath: book.dir),
-                       fontScale: fontScale, theme: theme, paged: paged, controller: controller)
-                .ignoresSafeArea(edges: .bottom)
+                       fontScale: fontScale, theme: theme, paged: paged, controller: controller, onBars: showBars)
+                // pages stay put when the bars come and go: the page always fills the screen
+                .ignoresSafeArea(edges: paged ? [.top, .bottom] : .bottom)
             if controller.pageGone || controller.pageStuck {
                 VStack(spacing: 12) {
                     Text(controller.pageGone ? "This piece couldn’t be shown." : "This piece is taking a long time to open.")
@@ -126,6 +129,11 @@ struct PieceReader: View {
         #if os(macOS)
         .modifier(ReaderFindHooks(find: find, backend: controller, webView: controller.webView))
         .background(ReaderUndoKeys(undo: editor.undo))
+        #else
+        .toolbarVisibility(barsHidden ? .hidden : .visible, for: .navigationBar)
+        .statusBarHidden(barsHidden)
+        .onChange(of: listening) { _, on in if on { showBars(.show) } }
+        .onChange(of: find.shown) { _, on in if on { showBars(.show) } }
         #endif
         .toolbar { tools }
         .confirmationDialog("Highlight", isPresented: Binding(get: { tapped != nil }, set: { if !$0 { tapped = nil } })) {
@@ -162,6 +170,17 @@ struct PieceReader: View {
         .onChange(of: phase) { _, p in
             if p != .active { position.saveNow(paperID, controller: controller) }
         }
+    }
+
+    /// The page asks for the bars or for the whole screen. They stay while listening, while finding,
+    /// and with VoiceOver (which couldn't scroll to bring them back).
+    private func showBars(_ ask: BarsAsk) {
+        #if os(iOS)
+        var hide = ask == .hide || (ask == .toggle && !barsHidden)
+        if listening || find.shown || UIAccessibility.isVoiceOverRunning { hide = false }
+        guard hide != barsHidden else { return }
+        withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .easeInOut(duration: 0.22)) { barsHidden = hide }
+        #endif
     }
 
     @ToolbarContentBuilder
@@ -334,6 +353,10 @@ struct ListenBar: View {
 
 // MARK: - The web view
 
+/// What the page asks of the bars above it: scrolled or turned on (hide), scrolled back or at the
+/// top (show), its middle tapped in page mode (toggle).
+enum BarsAsk { case show, hide, toggle }
+
 /// The reading view's page, wired as Lunta's readers wire theirs (EpubWebView, EpubWebViewIOS):
 /// only the reader's own scripts, the reading style, narration, theme, highlights, the Summary
 /// card, find, pages (scrolling; its script also sets the text size) and the "drawn" signal last.
@@ -377,6 +400,52 @@ final class ReaderPageCoordinator: NSObject, WKScriptMessageHandler, WKNavigatio
     var textScale: Double = 1
     var loaded: URL?
     private var lastGone = Date.distantPast
+
+    #if os(iOS)
+    var onBars: (BarsAsk) -> Void = { _ in }
+    var paged = false
+    private var offsetWatch: NSKeyValueObservation?
+    private var lastY: CGFloat = 0
+    private var dragFrom: CGFloat?
+    private var quietUntil = Date.distantPast
+    private var topRoom: (screen: CGSize, top: CGFloat) = (.zero, 0)
+
+    /// The room above the pages: the bars' height, kept when they are hidden so the text isn't laid
+    /// out again each time (worked out anew when the screen turns).
+    @MainActor func top(_ v: UIView) -> CGFloat {
+        let screen = v.window?.bounds.size ?? .zero
+        if topRoom.screen != screen { topRoom = (screen, 0) }
+        topRoom.top = max(topRoom.top, v.safeAreaInsets.top)
+        return topRoom.top
+    }
+
+    /// Hides the bars on scrolling down or turning a page, and shows them on scrolling up (Lunta's
+    /// EpubWebViewIOS; there pages need a tap).
+    @MainActor func watch(_ sv: UIScrollView) {
+        offsetWatch = sv.observe(\.contentOffset, options: [.new]) { [weak self] sv, _ in
+            MainActor.assumeIsolated { self?.scrolled(sv) }
+        }
+    }
+
+    @MainActor private func scrolled(_ sv: UIScrollView) {
+        if paged {
+            guard sv.isDragging else { dragFrom = nil; return }
+            let from = dragFrom ?? sv.contentOffset.x
+            dragFrom = from
+            if abs(sv.contentOffset.x - from) > 40 { onBars(.hide) }
+            return
+        }
+        let y = sv.contentOffset.y + sv.adjustedContentInset.top
+        let dy = y - lastY
+        lastY = y
+        guard sv.isTracking || sv.isDecelerating, Date() > quietUntil else { return }
+        let ask: BarsAsk
+        if y < 40 { ask = .show } else if dy > 6 { ask = .hide } else if dy < -10 { ask = .show } else { return }
+        // the bar's own animation moves the content: not a scroll
+        quietUntil = Date().addingTimeInterval(0.35)
+        onBars(ask)
+    }
+    #endif
 
     func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {}
 
@@ -458,15 +527,15 @@ private struct ReaderPage: UIViewRepresentable {
     let theme: ReaderTheme
     let paged: Bool
     let controller: ReaderPageController
+    var onBars: (BarsAsk) -> Void = { _ in }
 
     func makeCoordinator() -> ReaderPageCoordinator { ReaderPageCoordinator() }
 
     /// Pages' margins in CSS pixels: clear of the bars above the page and the home indicator, with
     /// room for the page number (as Lunta's reader on the iPhone).
-    private func pagedState(_ v: UIView?) -> PagedState {
-        let inset = v?.safeAreaInsets ?? .zero
-        let bottom = max(v?.window?.safeAreaInsets.bottom ?? 34, inset.bottom, 12)
-        return PagedState(on: paged, top: inset.top + 14, bottom: bottom + 22, native: true)
+    private func pagedState(_ v: UIView?, _ c: ReaderPageCoordinator) -> PagedState {
+        let bottom = max(v?.window?.safeAreaInsets.bottom ?? 34, v?.safeAreaInsets.bottom ?? 0, 12)
+        return PagedState(on: paged, top: (v.map { c.top($0) } ?? 0) + 14, bottom: bottom + 22, native: true)
     }
 
     /// The scroll view pages sideways in page mode (the script lays the text out in columns).
@@ -485,12 +554,12 @@ private struct ReaderPage: UIViewRepresentable {
         c.theme = theme
         c.textScale = fontScale
         let v = TingReaderWebView(frame: .zero, configuration: readerConfiguration(controller, theme: theme, fontScale: fontScale,
-                                                                                  paging: pagedState(nil), coordinator: c))
+                                                                                  paging: pagedState(nil, c), coordinator: c))
         v.controller = controller
         // the margins come from where the page is on screen, known once it's in a window
         v.onInsets = { [weak c] v in
             guard let c, let state = c.applied else { return }
-            let now = PagedState(on: state.on, top: v.safeAreaInsets.top + 14,
+            let now = PagedState(on: state.on, top: c.top(v) + 14,
                                  bottom: max(v.window?.safeAreaInsets.bottom ?? 34, v.safeAreaInsets.bottom, 12) + 22, native: true)
             c.apply(now, to: v)
         }
@@ -504,9 +573,17 @@ private struct ReaderPage: UIViewRepresentable {
         v.scrollView.minimumZoomScale = 1
         v.scrollView.maximumZoomScale = 1
         configureScroll(v.scrollView)
+        connectBars(c)
+        c.watch(v.scrollView)
         controller.load(url, into: v, readAccess: readAccess)
         c.loaded = url
         return v
+    }
+
+    private func connectBars(_ c: ReaderPageCoordinator) {
+        c.paged = paged
+        c.onBars = onBars
+        c.paging?.onChrome = { onBars(.toggle) }   // page mode: the middle of the page tapped
     }
 
     static func style(_ t: ReaderTheme) -> UIUserInterfaceStyle {
@@ -524,8 +601,9 @@ private struct ReaderPage: UIViewRepresentable {
             c.textScale = fontScale
             v.evaluateJavaScript("luntaSetTextScale(\(fontScale))")
         }
+        connectBars(c)
         configureScroll(v.scrollView)
-        c.apply(pagedState(v), to: v)
+        c.apply(pagedState(v, c), to: v)
         if c.loaded != url {
             c.loaded = url
             controller.load(url, into: v, readAccess: readAccess)
@@ -605,6 +683,7 @@ private struct ReaderPage: NSViewRepresentable {
     let theme: ReaderTheme
     let paged: Bool
     let controller: ReaderPageController
+    var onBars: (BarsAsk) -> Void = { _ in }
 
     func makeCoordinator() -> ReaderPageCoordinator { ReaderPageCoordinator() }
 
