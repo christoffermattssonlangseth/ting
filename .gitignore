@@ -4,3 +4,4 @@ target/
 DerivedData/
 apple/TingCore/TingCoreFFI.xcframework/
 apple/TingCore/Sources/TingCore/TingCore.swift
+apple/TingCore/Sources/LuntaCore/LuntaCore.swift

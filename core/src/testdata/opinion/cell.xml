@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+         xmlns="http://purl.org/rss/1.0/"
+         xmlns:dc="http://purl.org/dc/elements/1.1/"
+         xmlns:dcterms="http://purl.org/dc/terms/"
+         xmlns:prism="http://prismstandard.org/namespaces/1.2/basic/"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://www.w3.org/1999/02/22-rdf-syntax-ns# uri:atypon.com:cms:schema:rdf.xsd">
+   <channel rdf:about="https://www.cell.com/cell/current?publicationCode=cell&amp;rss=yes">
+      <title>Cell</title>
+      <description>Cell RSS feed. </description>
+      <link>https://www.cell.com/cell/current?publicationCode=cell&amp;rss=yes</link>
+      <dc:publisher>Elsevier Inc.</dc:publisher>
+      <dc:language>en</dc:language>
+      <dc:rights>© 2026 Published by Elsevier Inc. All rights reserved.</dc:rights>
+      <prism:publicationName>Cell</prism:publicationName>
+      <prism:issn>0092-8674</prism:issn>
+      <prism:publicationDate>2026-12-24-08:00</prism:publicationDate>
+      <prism:copyright>© 2026 Published by Elsevier Inc. All rights reserved.</prism:copyright>
+      <prism:rightsAgent>permissionshelpdesk@elsevier.com</prism:rightsAgent>
+      <prism:volume>189</prism:volume>
+      <prism:number>26</prism:number>
+      </channel>
+   <item rdf:about="https://www.cell.com/cell/fulltext/S0092-8674(26)01456-X?rss=yes">
+      <title>Architectures of genetic therapy: Innovation in epilepsy</title>
+      <link>https://www.cell.com/cell/fulltext/S0092-8674(26)01456-X?rss=yes</link>
+      <description>In a recent NEJM Correspondence, Dai et al. present a first-in-human trial using intrahippocampal delivery of an AAV-encoded inhibitory chemogenetic receptor, reducing seizure frequency by 92.6% in three adults with temporal lobe epilepsy. This Preview places the study within the broader context of emerging genetic approaches to epilepsy.</description>
+      <dc:title>Architectures of genetic therapy: Innovation in epilepsy</dc:title>
+      <dc:creator>Olivia Kim-McManus</dc:creator>
+      <dc:identifier>10.1016/j.cell.2026.11.042</dc:identifier>
+      <dc:source>Cell 189, 26 (2026)</dc:source>
+      <dc:date>2026-12-24</dc:date>
+      <prism:publicationName>Cell</prism:publicationName>
+      <prism:publicationDate>2026-12-24</prism:publicationDate>
+      <prism:volume>189</prism:volume>
+      <prism:number>26</prism:number>
+      <prism:issueIdentifier>S0092-8674(25)X0027-1</prism:issueIdentifier>
+      <prism:section>Preview</prism:section>
+      <prism:startingPage>8305</prism:startingPage>
+      <prism:endingPage>8306</prism:endingPage>
+   </item>
+   <item rdf:about="https://www.cell.com/cell/fulltext/S0092-8674(26)01455-8?rss=yes">
+      <title>A vitamin checkpoint for antitumor CD8+ T cells</title>
+      <link>https://www.cell.com/cell/fulltext/S0092-8674(26)01455-8?rss=yes</link>
+      <description>In this issue of Cell, Chen and colleagues identify vitamin B2 (VB2) competition as a mechanism of metabolic immune evasion. Differential expression of VB2 transporters between tumor cells and CD8⁺ T cells limits T cell nutrient uptake, weakens antioxidant defenses, and increases susceptibility to ferroptosis, revealing new opportunities to support antitumor immunity.</description>
+      <dc:title>A vitamin checkpoint for antitumor CD8+ T cells</dc:title>
+      <dc:creator>Ilaria Elia</dc:creator>
+      <dc:identifier>10.1016/j.cell.2026.11.041</dc:identifier>
+      <dc:source>Cell 189, 26 (2026)</dc:source>
+      <dc:date>2026-12-24</dc:date>
+      <prism:publicationName>Cell</prism:publicationName>
+      <prism:publicationDate>2026-12-24</prism:publicationDate>
+      <prism:volume>189</prism:volume>
+      <prism:number>26</prism:number>
+      <prism:issueIdentifier>S0092-8674(25)X0027-1</prism:issueIdentifier>
+      <prism:section>Preview</prism:section>
+      <prism:startingPage>8307</prism:startingPage>
+      <prism:endingPage>8309</prism:endingPage>
+   </item>
+   <item rdf:about="https://www.cell.com/cell/fulltext/S0092-8674(26)01141-4?rss=yes">
+      <title>Mitochondria-targeted tetraoxanes initiate lipid peroxidation to drive ferroptosis and tumor suppression</title>
+      <link>https://www.cell.com/cell/fulltext/S0092-8674(26)01141-4?rss=yes</link>
+      <description>Pan et al. report tetraoxane-containing compounds WMK-1/2 as first-generation mitochondrial lipid peroxidation inducers that bypass GPX4- and retinol-mediated defenses to trigger a distinct “mito-ferroptosis” sub-pathway, demonstrating potent bioavailable tumor-suppressive activity across multiple in vivo models.</description>
+      <dc:title>Mitochondria-targeted tetraoxanes initiate lipid peroxidation to drive ferroptosis and tumor suppression</dc:title>
+      <dc:creator>Zijian Pan, Ming-Kwan Wong, Yang Lu, Jingxuan Mao, Fengxiang Wang, Xin Gu, Kaiyin Huang, Taotao Shi, Tianshu William Wu, Yuxuan Zhu, Yuan Zhang, En Chen, Jingrong Regina Han, Yunfei Qiu, Lei Zhou, Yinxin Li, Peng Lin, Zhibin Li, Shan Deng, Yingshan Fang, Qi Xie, Jian Cao, Nathchar Naowarojna, Dan Yang, Yilong Zou</dc:creator>
+      <dc:identifier>10.1016/j.cell.2026.09.040</dc:identifier>
+      <dc:source>Cell 189, 26 (2026)</dc:source>
+      <dc:date>2026-10-15</dc:date>
+      <prism:publicationName>Cell</prism:publicationName>
+      <prism:publicationDate>2026-10-15</prism:publicationDate>
+      <prism:volume>189</prism:volume>
+      <prism:number>26</prism:number>
+      <prism:issueIdentifier>S0092-8674(25)X0027-1</prism:issueIdentifier>
+      <prism:section>Article</prism:section>
+      <prism:startingPage>8353</prism:startingPage>
+      <prism:endingPage>8376.e28</prism:endingPage>
+   </item>
+   <item rdf:about="https://www.cell.com/cell/fulltext/S0092-8674(26)01186-4?rss=yes">
+      <title>Cell-state-specific metabolic networks govern ferroptosis versus apoptosis in small cell lung cancer</title>
+      <link>https://www.cell.com/cell/fulltext/S0092-8674(26)01186-4?rss=yes</link>
+      <description>SCLC cell states dictate how cancer cells respond to metabolic stress, revealing how metabolic plasticity determines whether the cells undergo ferroptosis or apoptosis.</description>
+      <dc:title>Cell-state-specific metabolic networks govern ferroptosis versus apoptosis in small cell lung cancer</dc:title>
+      <dc:creator>Jun W. Kim, Christina M. Bebber, Yuqin Dai, Sarah Bopp, Anna Edenhofer, Albert M. Li, Thomas Rösner, Lena Berning, Ming Yang, Logan B. Leak, Jenny Stroh, Bindesh Shrestha, Ali T. Abdallah, Dimitrios Prymidis, Hernando J. Olivos, Maya Baron, Thuyen Nguyen, Yan Ting Shue, Yoko Nishiga, Alexandros P. Drainas, Andrea C. Chaikovsky, Krystina Szylo, Yang Li, Yun P. Kang, Parvathy Manoj, Alvaro Quintanal Villalonga, Charles M. Rudin, Gina M. DeNicola, Scott J. Dixon, Christian Frezza, Jiangbin Ye, Silvia von Karstedt, Julien Sage</dc:creator>
+      <dc:identifier>10.1016/j.cell.2026.09.045</dc:identifier>
+      <dc:source>Cell 189, 26 (2026)</dc:source>
+      <dc:date>2026-10-23</dc:date>
+      <prism:publicationName>Cell</prism:publicationName>
+      <prism:publicationDate>2026-10-23</prism:publicationDate>
+      <prism:volume>189</prism:volume>
+      <prism:number>26</prism:number>
+      <prism:issueIdentifier>S0092-8674(25)X0027-1</prism:issueIdentifier>
+      <prism:section>Article</prism:section>
+      <prism:startingPage>8377</prism:startingPage>
+      <prism:endingPage>8397.e12</prism:endingPage>
+   </item>
+   <item rdf:about="https://www.cell.com/cell/fulltext/S0092-8674(26)01411-X?rss=yes">
+      <title>Habitat for immunity: How the gut environment shapes long-lived IgA responses to microbiota versus enteropathogens</title>
+      <link>https://www.cell.com/cell/fulltext/S0092-8674(26)01411-X?rss=yes</link>
+      <description>This review covers the development and biology of IgA, the antibody most abundant and critical for mucosal immunity. Further, a model is proposed for making long-lived IgA plasma cells that may help with the development of vaccines toward durable, sterilizing mucosal immunity.</description>
+      <dc:title>Habitat for immunity: How the gut environment shapes long-lived IgA responses to microbiota versus enteropathogens</dc:title>
+      <dc:creator>Jennifer L. Gommerman, Andrea Reboldi, Oliver Pabst</dc:creator>
+      <dc:identifier>10.1016/j.cell.2026.11.029</dc:identifier>
+      <dc:source>Cell 189, 26 (2026)</dc:source>
+      <dc:date>2026-12-24</dc:date>
+      <prism:publicationName>Cell</prism:publicationName>
+      <prism:publicationDate>2026-12-24</prism:publicationDate>
+      <prism:volume>189</prism:volume>
+      <prism:number>26</prism:number>
+      <prism:issueIdentifier>S0092-8674(25)X0027-1</prism:issueIdentifier>
+      <prism:section>Review</prism:section>
+      <prism:startingPage>8318</prism:startingPage>
+      <prism:endingPage>8325</prism:endingPage>
+   </item>
+   <item rdf:about="https://www.cell.com/cell/fulltext/S0092-8674(26)01499-1?rss=yes">
+      <!-- hand-made: an item without its section, so its page is asked for its type -->
+      <title>Why basic biology needs patient money</title>
+      <link>https://www.cell.com/cell/fulltext/S0092-8674(26)01499-1?rss=yes</link>
+      <description>Funding cycles are shorter than discoveries take.</description>
+      <dc:creator>Maria Lopez</dc:creator>
+      <dc:identifier>10.1016/j.cell.2026.12.001</dc:identifier>
+      <dc:date>2026-12-24</dc:date>
+   </item>
+</rdf:RDF>

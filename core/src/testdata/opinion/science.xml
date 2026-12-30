@@ -1,0 +1,162 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+         xmlns="http://purl.org/rss/1.0/"
+         xmlns:cc="http://web.resource.org/cc/"
+         xmlns:content="http://purl.org/rss/1.0/modules/content/"
+         xmlns:dc="http://purl.org/dc/elements/1.1/"
+         xmlns:enc="http://purl.oclc.org/net/rss_2.0/enc/"
+         xmlns:prism="http://prismstandard.org/namespaces/basic/2.0/">
+   <channel rdf:about="https://www.science.org/loi/science?af=R">
+      <title>AAAS: Science: Table of Contents</title>
+      <description>Table of Contents for Science. List of articles from both the latest and ahead of print issues.</description>
+      <link>https://www.science.org/loi/science?af=R</link>
+      <dc:publisher>AAAS</dc:publisher>
+      <dc:language>en-US</dc:language>
+      <prism:publicationName>Science</prism:publicationName>
+      </channel>
+   <item rdf:about="https://www.science.org/doi/abs/10.1126/science.aen5026?af=R">
+      <title>More AI requires more mathematicians</title>
+      <link>https://www.science.org/doi/abs/10.1126/science.aen5026?af=R</link>
+      <content:encoded>Science, &lt;a href="https://www.science.org/toc/science/394/6831"&gt;Volume 394, Issue 6831&lt;/a&gt;, Page 1385-1385, December 2026. &lt;br/&gt;</content:encoded>
+      <description>Science, Volume 394, Issue 6831, Page 1385-1385, December 2026. &lt;br/&gt;</description>
+      <dc:identifier>doi:10.1126/science.aen5026</dc:identifier>
+      <dc:source>Science</dc:source>
+      <dc:date>2026-12-24T07:00:05Z</dc:date>
+      <dc:type>Editorial</dc:type>
+      <dc:creator>Jesse Wolfson and Jeffrey Streets</dc:creator>
+      <prism:publicationName>Science</prism:publicationName>
+      <prism:volume>394</prism:volume>
+      <prism:number>6831</prism:number>
+      <prism:startingPage>1385</prism:startingPage>
+      <prism:endingPage>1385</prism:endingPage>
+      <prism:coverDate>2026-12-24T08:00:00Z</prism:coverDate>
+      <prism:coverDisplayDate>2026-12-24T08:00:00Z</prism:coverDisplayDate>
+      <prism:doi>10.1126/science.aen5026</prism:doi>
+      <prism:url>https://www.science.org/doi/abs/10.1126/science.aen5026?af=R</prism:url>
+      <prism:copyright/>
+   </item>
+   <item rdf:about="https://www.science.org/doi/abs/10.1126/science.aem8745?af=R">
+      <title>Chetverikov’s century of genetics</title>
+      <link>https://www.science.org/doi/abs/10.1126/science.aem8745?af=R</link>
+      <content:encoded>Science, &lt;a href="https://www.science.org/toc/science/394/6831"&gt;Volume 394, Issue 6831&lt;/a&gt;, Page 1402-1404, December 2026. &lt;br/&gt;</content:encoded>
+      <description>Science, Volume 394, Issue 6831, Page 1402-1404, December 2026. &lt;br/&gt;</description>
+      <dc:identifier>doi:10.1126/science.aem8745</dc:identifier>
+      <dc:source>Science</dc:source>
+      <dc:date>2026-12-24T07:00:05Z</dc:date>
+      <dc:type>Perspective</dc:type>
+      <dc:creator>Ilya Ruvinsky, Joshua M. Akey, and Stanislav Y. Shvartsman</dc:creator>
+      <prism:publicationName>Science</prism:publicationName>
+      <prism:volume>394</prism:volume>
+      <prism:number>6831</prism:number>
+      <prism:startingPage>1402</prism:startingPage>
+      <prism:endingPage>1404</prism:endingPage>
+      <prism:coverDate>2026-12-24T08:00:00Z</prism:coverDate>
+      <prism:coverDisplayDate>2026-12-24T08:00:00Z</prism:coverDisplayDate>
+      <prism:doi>10.1126/science.aem8745</prism:doi>
+      <prism:url>https://www.science.org/doi/abs/10.1126/science.aem8745?af=R</prism:url>
+      <prism:copyright/>
+   </item>
+   <item rdf:about="https://www.science.org/doi/abs/10.1126/science.aei8981?af=R">
+      <title>Governance constructs for space diplomacy</title>
+      <link>https://www.science.org/doi/abs/10.1126/science.aei8981?af=R</link>
+      <content:encoded>Science, &lt;a href="https://www.science.org/toc/science/394/6831"&gt;Volume 394, Issue 6831&lt;/a&gt;, Page 1409-1412, December 2026. &lt;br/&gt;</content:encoded>
+      <description>Science, Volume 394, Issue 6831, Page 1409-1412, December 2026. &lt;br/&gt;</description>
+      <dc:identifier>doi:10.1126/science.aei8981</dc:identifier>
+      <dc:source>Science</dc:source>
+      <dc:date>2026-12-24T07:00:05Z</dc:date>
+      <dc:type>Policy Forum</dc:type>
+      <dc:creator>S. M. Pekkanen</dc:creator>
+      <prism:publicationName>Science</prism:publicationName>
+      <prism:volume>394</prism:volume>
+      <prism:number>6831</prism:number>
+      <prism:startingPage>1409</prism:startingPage>
+      <prism:endingPage>1412</prism:endingPage>
+      <prism:coverDate>2026-12-24T08:00:00Z</prism:coverDate>
+      <prism:coverDisplayDate>2026-12-24T08:00:00Z</prism:coverDisplayDate>
+      <prism:doi>10.1126/science.aei8981</prism:doi>
+      <prism:url>https://www.science.org/doi/abs/10.1126/science.aei8981?af=R</prism:url>
+      <prism:copyright/>
+   </item>
+   <item rdf:about="https://www.science.org/doi/abs/10.1126/science.aeo0635?af=R">
+      <title>The skills that must not be lost</title>
+      <link>https://www.science.org/doi/abs/10.1126/science.aeo0635?af=R</link>
+      <content:encoded>Science, &lt;a href="https://www.science.org/toc/science/394/6831"&gt;Volume 394, Issue 6831&lt;/a&gt;, December 2026. &lt;br/&gt;</content:encoded>
+      <description>Science, Volume 394, Issue 6831, December 2026. &lt;br/&gt;</description>
+      <dc:identifier>doi:10.1126/science.aeo0635</dc:identifier>
+      <dc:source>Science</dc:source>
+      <dc:date>2026-12-24T08:00:00Z</dc:date>
+      <dc:type>Expert Voices</dc:type>
+      <dc:creator>Effy Vayena</dc:creator>
+      <prism:publicationName>Science</prism:publicationName>
+      <prism:volume>394</prism:volume>
+      <prism:number>6831</prism:number>
+      <prism:coverDate>2026-12-24T08:00:00Z</prism:coverDate>
+      <prism:coverDisplayDate>2026-12-24T08:00:00Z</prism:coverDisplayDate>
+      <prism:doi>10.1126/science.aeo0635</prism:doi>
+      <prism:url>https://www.science.org/doi/abs/10.1126/science.aeo0635?af=R</prism:url>
+      <prism:copyright/>
+   </item>
+   <item rdf:about="https://www.science.org/doi/abs/10.1126/science.adv9181?af=R">
+      <title>Emergence of Chern metal in a moiré Kondo lattice</title>
+      <link>https://www.science.org/doi/abs/10.1126/science.adv9181?af=R</link>
+      <content:encoded>Science, &lt;a href="https://www.science.org/toc/science/394/6831"&gt;Volume 394, Issue 6831&lt;/a&gt;, Page 1485-1490, December 2026. &lt;br/&gt;</content:encoded>
+      <description>Science, Volume 394, Issue 6831, Page 1485-1490, December 2026. &lt;br/&gt;</description>
+      <dc:identifier>doi:10.1126/science.adv9181</dc:identifier>
+      <dc:source>Science</dc:source>
+      <dc:date>2026-10-29T06:00:00Z</dc:date>
+      <dc:type>Research Article</dc:type>
+      <dc:creator>Wenjin Zhao, Zui Tao, Yichi Zhang, Bowen Shen, Zhongdong Han, Patrick Knüppel, Yihang Zeng, Zhengchao Xia, Kenji Watanabe, Takashi Taniguchi, Jie Shan, Kin Fai Mak</dc:creator>
+      <prism:publicationName>Science</prism:publicationName>
+      <prism:volume>394</prism:volume>
+      <prism:number>6831</prism:number>
+      <prism:startingPage>1485</prism:startingPage>
+      <prism:endingPage>1490</prism:endingPage>
+      <prism:coverDate>2026-12-24T08:00:00Z</prism:coverDate>
+      <prism:coverDisplayDate>2026-12-24T08:00:00Z</prism:coverDisplayDate>
+      <prism:doi>10.1126/science.adv9181</prism:doi>
+      <prism:url>https://www.science.org/doi/abs/10.1126/science.adv9181?af=R</prism:url>
+      <prism:copyright/>
+   </item>
+   <item rdf:about="https://www.science.org/doi/abs/10.1126/science.aek9760?af=R">
+      <title>A bestiary of our new familiars</title>
+      <link>https://www.science.org/doi/abs/10.1126/science.aek9760?af=R</link>
+      <content:encoded>Science, &lt;a href="https://www.science.org/toc/science/394/6831"&gt;Volume 394, Issue 6831&lt;/a&gt;, Page 1413-1413, December 2026. &lt;br/&gt;</content:encoded>
+      <description>Science, Volume 394, Issue 6831, Page 1413-1413, December 2026. &lt;br/&gt;</description>
+      <dc:identifier>doi:10.1126/science.aek9760</dc:identifier>
+      <dc:source>Science</dc:source>
+      <dc:date>2026-12-24T07:00:05Z</dc:date>
+      <dc:type>Books et al.</dc:type>
+      <dc:creator>Diane Ackerman</dc:creator>
+      <prism:publicationName>Science</prism:publicationName>
+      <prism:volume>394</prism:volume>
+      <prism:number>6831</prism:number>
+      <prism:startingPage>1413</prism:startingPage>
+      <prism:endingPage>1413</prism:endingPage>
+      <prism:coverDate>2026-12-24T08:00:00Z</prism:coverDate>
+      <prism:coverDisplayDate>2026-12-24T08:00:00Z</prism:coverDisplayDate>
+      <prism:doi>10.1126/science.aek9760</prism:doi>
+      <prism:url>https://www.science.org/doi/abs/10.1126/science.aek9760?af=R</prism:url>
+      <prism:copyright/>
+   </item>
+   <item rdf:about="https://www.science.org/doi/abs/10.1126/science.aep2560?af=R">
+      <title>U.S. firm aims to fix sickle cell gene inside patients</title>
+      <link>https://www.science.org/doi/abs/10.1126/science.aep2560?af=R</link>
+      <content:encoded>Science, &lt;a href="https://www.science.org/toc/science/394/6831"&gt;Volume 394, Issue 6831&lt;/a&gt;, Page 1388-1389, December 2026. &lt;br/&gt;</content:encoded>
+      <description>Science, Volume 394, Issue 6831, Page 1388-1389, December 2026. &lt;br/&gt;</description>
+      <dc:identifier>doi:10.1126/science.aep2560</dc:identifier>
+      <dc:source>Science</dc:source>
+      <dc:date>2026-12-24T07:00:05Z</dc:date>
+      <dc:type>In Depth</dc:type>
+      <dc:creator>Jocelyn Kaiser</dc:creator>
+      <prism:publicationName>Science</prism:publicationName>
+      <prism:volume>394</prism:volume>
+      <prism:number>6831</prism:number>
+      <prism:startingPage>1388</prism:startingPage>
+      <prism:endingPage>1389</prism:endingPage>
+      <prism:coverDate>2026-12-24T08:00:00Z</prism:coverDate>
+      <prism:coverDisplayDate>2026-12-24T08:00:00Z</prism:coverDisplayDate>
+      <prism:doi>10.1126/science.aep2560</prism:doi>
+      <prism:url>https://www.science.org/doi/abs/10.1126/science.aep2560?af=R</prism:url>
+      <prism:copyright/>
+   </item>
+</rdf:RDF>

@@ -1,0 +1,26 @@
+[package]
+name = "ting-core"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "ting_core"
+crate-type = ["lib", "staticlib", "cdylib"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+
+[dependencies]
+# Readerkit's HTML and XML parsers are public with convert enabled.
+lunta-core = { path = "../../karolinska/projects/Lunta-wt-readerkit/core", default-features = false, features = ["convert"] }
+uniffi = { version = "0.32", features = ["cli"] }
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ureq = { version = "3", features = ["platform-verifier"] }
+url = "2"
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+tempfile = "3"
