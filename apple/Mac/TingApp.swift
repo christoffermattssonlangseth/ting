@@ -7,6 +7,8 @@ struct TingApp: App {
         // the reading view's words: "Find in Piece", "End of piece", "check it against the piece"
         ReaderWords.item = "piece"
         ReaderWords.app = "Ting"
+        // summaries say what the writer argues
+        SummaryWriter.kind = .opinion
     }
 
     var body: some Scene {

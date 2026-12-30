@@ -37,7 +37,8 @@ final class TingReaderStore: ReaderStore {
 
     func paperInfo(_ paperID: String) -> ReaderPaperInfo? {
         guard let p = lib.paper(id: paperID) else { return nil }
-        return ReaderPaperInfo(title: p.meta.title, abstract: p.meta.abstractText, keptFromAI: p.keepFromAi)
+        // no abstract: a piece's is the feed's teaser, and its summary is made from the piece itself
+        return ReaderPaperInfo(title: p.meta.title, abstract: "", keptFromAI: p.keepFromAi)
     }
 
     // MARK: Reading place
