@@ -25,7 +25,7 @@ def stones(fill, speaker):
                    f'fill="{speaker if i == SPEAKER else fill}"/>')
     return "\n".join(out)
 
-def svg(top, bottom, fill, speaker, shadow, frame=False):
+def svg(top, bottom, fill, speaker, shadow, frame=False, flood="#2a0705"):
     bg = '<rect width="1024" height="1024" fill="url(#bg)"/>'
     art = f'  {bg}\n  <g filter="url(#shadow)">\n{stones(fill, speaker)}\n  </g>'
     if frame:  # the Mac's: a rounded tile with room around it
@@ -39,7 +39,7 @@ def svg(top, bottom, fill, speaker, shadow, frame=False):
     </linearGradient>
     <clipPath id="tile"><rect width="1024" height="1024" rx="230"/></clipPath>
     <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
-      <feDropShadow dx="0" dy="12" stdDeviation="13" flood-color="#2a0705" flood-opacity="{shadow}"/>
+      <feDropShadow dx="0" dy="12" stdDeviation="13" flood-color="{flood}" flood-opacity="{shadow}"/>
     </filter>
   </defs>
 {art}
@@ -49,8 +49,8 @@ def svg(top, bottom, fill, speaker, shadow, frame=False):
 light = ("#c64434", "#8a2219", "#fbf4e8", "#f2b45a", 0.4)
 FILES = {
     "logo": svg(*light),
-    "logo-dark": svg("#3a1512", "#1c0a08", "#e9ddcb", "#f2b45a", 0.5),
-    "logo-tinted": svg("#1c1c1c", "#0c0c0c", "#9a9a9a", "#ffffff", 0.5),
+    "logo-dark": svg("#150b0a", "#040202", "#e9ddcb", "#f2b45a", 0.6, flood="#000000"),
+    "logo-tinted": svg("#1c1c1c", "#0c0c0c", "#9a9a9a", "#ffffff", 0.5, flood="#000000"),
     "logo-mac": svg(*light, frame=True),
 }
 DESIGN.mkdir(exist_ok=True)

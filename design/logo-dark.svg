@@ -2,12 +2,12 @@
   <!-- Ting: a ring of stones, one stepping forward to speak (scripts/make-icon.py) -->
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#3a1512"/>
-      <stop offset="1" stop-color="#1c0a08"/>
+      <stop offset="0" stop-color="#150b0a"/>
+      <stop offset="1" stop-color="#040202"/>
     </linearGradient>
     <clipPath id="tile"><rect width="1024" height="1024" rx="230"/></clipPath>
     <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
-      <feDropShadow dx="0" dy="12" stdDeviation="13" flood-color="#2a0705" flood-opacity="0.5"/>
+      <feDropShadow dx="0" dy="12" stdDeviation="13" flood-color="#000000" flood-opacity="0.6"/>
     </filter>
   </defs>
   <rect width="1024" height="1024" fill="url(#bg)"/>
