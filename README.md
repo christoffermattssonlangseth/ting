@@ -75,3 +75,7 @@ Feed settings, history and items live in `<library>/ting.json`. Validators, 4xx 
 - `ReaderHost` (`Shared/Reader.swift`) shows a piece in LuntaReaderKit's reading view.
 - The library lives in iCloud Drive (`iCloud.com.cmlangseth.ting`, Documents/Library), shared by the Mac and iPhone as Lunta shares its own; without iCloud it is in Application Support. A library kept locally before is moved in once (copied, checked, then removed). `scripts/test-cloud-move.sh` tests the move. `Shared/Storage.swift`, `Shared/CloudLibrary.swift`.
 - `scripts/make-icon.py` draws the logo (`design/`) and the app icons: a ting seen from above, one stone stepping forward to speak.
+
+## Licence
+
+MIT, see [LICENSE](LICENSE).
