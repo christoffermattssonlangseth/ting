@@ -1,4 +1,9 @@
-<img src="design/logo-mac.svg" width="128" alt="Ting’s logo: a ring of stones, one stepping forward to speak">
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="design/logo-mac-dark.svg">
+    <img src="design/logo-mac.svg" width="180" alt="Ting’s logo: a ring of stones, one stepping forward to speak">
+  </picture>
+</p>
 
 # Ting
 

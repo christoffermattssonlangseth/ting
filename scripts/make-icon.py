@@ -55,6 +55,7 @@ FILES = {
     "logo-dark-icon": svg("", "", "#e9ddcb", "#f2b45a", 0.4, flood="#000000", clear=True),
     "logo-tinted": svg("#1c1c1c", "#0c0c0c", "#9a9a9a", "#ffffff", 0.5, flood="#000000"),
     "logo-mac": svg(*light, frame=True),
+    "logo-mac-dark": svg("#313131", "#141414", "#e9ddcb", "#f2b45a", 0.4, flood="#000000", frame=True),   # the README's, in dark mode
 }
 DESIGN.mkdir(exist_ok=True)
 ICONS.mkdir(parents=True, exist_ok=True)
