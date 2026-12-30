@@ -1149,10 +1149,16 @@ fn merge(s: &mut OpinionState, add: Vec<OpinionItem>, now: i64) -> u32 {
         s.items.push(r);
     }
     let cutoff = now - WINDOW_DAYS * time::DAY_MS;
-    let ids: HashSet<_> = s.sources().map(|src| src.id().to_owned()).collect();
+    // pieces of the same moment in the sources' order, whichever answered first
+    let order: HashMap<String, usize> = s
+        .sources()
+        .enumerate()
+        .map(|(i, src)| (src.id().to_owned(), i))
+        .collect();
     s.items
-        .retain(|r| when(r) >= cutoff && ids.contains(&r.source));
-    s.items.sort_by_key(|r| std::cmp::Reverse(when(r)));
+        .retain(|r| when(r) >= cutoff && order.contains_key(&r.source));
+    s.items
+        .sort_by_key(|r| (std::cmp::Reverse(when(r)), order[&r.source]));
     let mut per: HashMap<String, usize> = HashMap::new();
     s.items.retain(|r| {
         let n = per.entry(r.source.clone()).or_default();
@@ -1227,115 +1233,124 @@ fn run(feed: &Feed, fetcher: &dyn Transport, now: i64, tz_min: i32) -> Result<Op
         now,
     };
     let known = &known;
-    let mut looks = Vec::new();
-    // Bound the number of threads even when many sites have been added.
-    for batch in sources.chunks(Source::ALL.len()) {
-        std::thread::scope(|sc| {
-            let asked: Vec<_> = batch
-                .iter()
-                .copied()
-                .map(|src| {
-                    (
-                        src,
-                        sc.spawn(move || {
-                            let site_fetcher = SiteFetcher::new(fetcher, feed, src);
-                            look_at(src, &site_fetcher, known)
-                        }),
-                    )
-                })
-                .collect();
-            for (src, h) in asked {
-                let look = h.join().unwrap_or_else(|_| Look {
-                    failed: true,
-                    problem: Some(format!("{}: the look failed.", src.name())),
-                    ..Default::default()
-                });
-                looks.push((src, look));
-            }
-        });
-    }
-    // Never hold the write lock across requests or callbacks. Discard stale
-    // answers if the user removed a site or changed its access during the look.
-    let _guard = feed.lock.lock().unwrap();
-    let current: OpinionState = read_to_change(&path(files))?;
-    let mut local = LocalState::read(files);
-    local.paused_until.retain(|_, until| *until > now);
-    let mut problems: Vec<String> = vec![];
-    let mut items: Vec<OpinionItem> = vec![];
-    let mut checked: Vec<(String, bool)> = vec![];
+    // Each source's pieces are saved as soon as it is done, so the list fills while the slow ones
+    // (pauses between pages) go on, and a look cut short (a phone suspends the app when it is left)
+    // keeps what it had. `last_run` is written at the end: until then the look is still due.
     let tomorrow = time::start_of_day(now, tz_min) + time::DAY_MS;
-    let failed = looks.iter().all(|(_, l)| l.failed);
-    for (src, l) in looks {
-        if current.source(src.id()).is_none() {
-            continue;
-        }
-        if l.refused {
-            local.paused_until.insert(src.id().into(), tomorrow);
-        }
-        if current.source(src.id()) != Some(src) || !current.is_on(src) {
-            continue;
-        }
-        if let Some(p) = l.problem {
-            problems.push(p);
-        }
-        items.extend(
-            l.items
-                .into_iter()
-                .map(|(c, at)| new_item(src, c, Some(&feed.lib), at)),
-        );
-        checked.extend(l.checked);
-        for (url, etag, modified) in l.validators {
-            let key = src.cache_key(&url);
-            if etag.is_empty() && modified.is_empty() {
-                local.validators.remove(&key);
-            } else {
-                local.validators.insert(
-                    key,
-                    FeedValidators {
-                        url,
-                        etag,
-                        last_modified: modified,
-                    },
-                );
+    let mut found = 0;
+    let mut failed = true;
+    let mut problems: Vec<(usize, String)> = vec![];
+    // Bound the number of threads even when many sites have been added.
+    for (b, batch) in sources.chunks(Source::ALL.len()).enumerate() {
+        std::thread::scope(|sc| {
+            let (tx, rx) = std::sync::mpsc::channel();
+            for (i, src) in batch.iter().copied().enumerate() {
+                let tx = tx.clone();
+                sc.spawn(move || {
+                    let look = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        look_at(src, &SiteFetcher::new(fetcher, feed, src), known)
+                    }))
+                    .unwrap_or_else(|_| Look {
+                        failed: true,
+                        problem: Some(format!("{}: the look failed.", src.name())),
+                        ..Default::default()
+                    });
+                    let _ = tx.send((b * Source::ALL.len() + i, src, look));
+                });
             }
-        }
+            drop(tx);
+            for (i, src, mut look) in rx {
+                failed &= look.failed;
+                let problem = look.problem.take();
+                let (n, kept) = save_look(feed, src, look, now, tomorrow)?;
+                found += n;
+                if let Some(p) = problem.filter(|_| kept) {
+                    problems.push((i, p));
+                }
+            }
+            Ok::<(), CoreError>(())
+        })?;
     }
+    problems.sort();
+    let problems: Vec<String> = problems.into_iter().map(|(_, p)| p).collect();
     let mut problem = problems.join(" ");
     if failed {
         problem = format!("Couldn’t reach the opinion pages. {problem}")
             .trim()
             .to_string();
     }
-    local.problem = problem.clone();
-    if failed {
-        local.save(files)?;
-        return Ok(OpinionReport {
-            ran: true,
-            found: 0,
-            problem: Some(problem),
-            failed: true,
-        });
+    let _guard = feed.lock.lock().unwrap();
+    if !failed {
+        change(files, |h| h.last_run = Some(now / 1000 * 1000))?;
     }
-    let found = change(files, |h| {
-        for (k, kept) in checked {
-            h.checked.insert(
-                k,
-                PageCheck {
-                    kept,
-                    at: now / 1000 * 1000,
-                },
-            );
-        }
-        h.last_run = Some(now / 1000 * 1000);
-        merge(h, items, now)
-    })?;
+    let mut local = LocalState::read(files);
+    local.problem = problem.clone();
     local.save(files)?;
     Ok(OpinionReport {
         ran: true,
         found,
         problem: (!problem.is_empty()).then_some(problem),
-        failed: false,
+        failed,
     })
+}
+
+/// Saves what one source's look found: how many new pieces, and whether the look still counted
+/// (not if the source was removed, turned off or changed its access meanwhile).
+fn save_look(feed: &Feed, src: Source, look: Look, now: i64, tomorrow: i64) -> Result<(u32, bool)> {
+    let files = &feed.files;
+    // Never hold the write lock across requests or callbacks.
+    let _guard = feed.lock.lock().unwrap();
+    let current: OpinionState = read_to_change(&path(files))?;
+    if current.source(src.id()).is_none() {
+        return Ok((0, false));
+    }
+    let mut local = LocalState::read(files);
+    local.paused_until.retain(|_, until| *until > now);
+    if look.refused {
+        local.paused_until.insert(src.id().into(), tomorrow);
+    }
+    if current.source(src.id()) != Some(src) || !current.is_on(src) {
+        local.save(files)?;
+        return Ok((0, false));
+    }
+    for (url, etag, modified) in look.validators {
+        let key = src.cache_key(&url);
+        if etag.is_empty() && modified.is_empty() {
+            local.validators.remove(&key);
+        } else {
+            local.validators.insert(
+                key,
+                FeedValidators {
+                    url,
+                    etag,
+                    last_modified: modified,
+                },
+            );
+        }
+    }
+    let mut found = 0;
+    if !look.items.is_empty() || !look.checked.is_empty() {
+        let items: Vec<OpinionItem> = look
+            .items
+            .into_iter()
+            .map(|(c, at)| new_item(src, c, Some(&feed.lib), at))
+            .collect();
+        found = change(files, |h| {
+            for (k, kept) in look.checked {
+                h.checked.insert(
+                    k,
+                    PageCheck {
+                        kept,
+                        at: now / 1000 * 1000,
+                    },
+                );
+            }
+            merge(h, items, now)
+        })?;
+    }
+    // after the pieces: a list is only "seen" once what it gave is saved
+    local.save(files)?;
+    Ok((found, true))
 }
 
 /// Whether a look is due: once a day at the morning time (a phone leaves the first two hours to a

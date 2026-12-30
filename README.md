@@ -1,3 +1,5 @@
+<img src="design/logo-mac.svg" width="128" alt="Ting’s logo: a ring of stones, one stepping forward to speak">
+
 # Ting
 
 A free iPhone, iPad and Mac reader for opinion pieces. A *ting* was the old Norse assembly where matters were argued out.
@@ -52,7 +54,7 @@ let library = try Library.open(root: root, cacheDir: cache, deviceId: deviceID)
 let feed = Feed(library: library, libraryDir: root, localDir: local)
 ```
 
-- Use `view`, `item`, `setSource` and `dismiss` to display and manage the feed. On first open, call `run` if `lastRun` is nil. Afterwards, use `isDue` for daily refresh or `run` for a manual refresh. Times use Unix milliseconds and minutes east of UTC. The morning refresh starts at 07:00 local time, with a two-hour delay on phones.
+- Use `view`, `item`, `setSource` and `dismiss` to display and manage the feed. On first open, call `run` if `lastRun` is nil. Afterwards, use `isDue` for daily refresh or `run` for a manual refresh. A run saves each source’s pieces as soon as that source is done, and sets `lastRun` when all are; if it is nil, run again. Times use Unix milliseconds and minutes east of UTC. The morning refresh starts at 07:00 local time, with a two-hour delay on phones.
 - Use `itemMeta` for DOI pieces. Otherwise add the link as a web page. After adding to the library, call `filed(key:id:)` to record the paper ID and tag it by source.
 - `addSite(url:)` discovers an RSS or Atom feed, falling back to same-host article links. Run it and `run` off the main thread. The next refresh finds the pieces. Use `listSites`, `setSource`, `setLogin` and `removeSite` with the returned site ID.
 - Install a thread-safe `CookieSource` with `setCookieSource(source:)`. Its `cookieHeader(host:)` returns a header value or nil. Only signed-in sites request cookies, limited to the original HTTPS origin. Their pieces carry `subscription`. Setting login to false removes those pieces until the next free check.
@@ -67,4 +69,4 @@ Feed settings, history and items live in `<library>/ting.json`. Validators, 4xx 
 - Sign-in (`Shared/SignIn.swift`, `Shared/CookieJar.swift`): the site's own page in a web view; Done keeps that site's cookies in the Keychain and turns on its login. `CookieJar` is the core's `CookieSource`. No password is read or kept.
 - `ReaderHost` (`Shared/Reader.swift`) shows a piece in LuntaReaderKit's reading view.
 - The library lives in iCloud Drive (`iCloud.com.cmlangseth.ting`, Documents/Library), shared by the Mac and iPhone as Lunta shares its own; without iCloud it is in Application Support. A library kept locally before is moved in once (copied, checked, then removed). `scripts/test-cloud-move.sh` tests the move. `Shared/Storage.swift`, `Shared/CloudLibrary.swift`.
-- `scripts/make-icon.py` draws the placeholder icon.
+- `scripts/make-icon.py` draws the logo (`design/`) and the app icons: a ting seen from above, one stone stepping forward to speak.

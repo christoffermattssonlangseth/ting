@@ -1,42 +1,79 @@
 #!/usr/bin/env python3
-"""Placeholder app icon: a white speech bubble on Ting red. Writes the asset catalog's PNGs."""
-import json, os, struct, sys, zlib
+"""Draws Ting's logo (design/*.svg) and the app icons from it. Needs rsvg-convert (librsvg).
 
-def png(path, size):
-    S = size
-    red = (184, 51, 42)
-    rows = []
-    cx, cy, rx, ry = 0.5 * S, 0.45 * S, 0.33 * S, 0.25 * S
-    for y in range(S):
-        row = bytearray([0])
-        for x in range(S):
-            px, py = x + 0.5, y + 0.5
-            inside = ((px - cx) / rx) ** 2 + ((py - cy) / ry) ** 2 <= 1
-            # the tail: a triangle under the bubble's lower left
-            ax, ay, bx, by, tx, ty = 0.33 * S, 0.60 * S, 0.47 * S, 0.66 * S, 0.27 * S, 0.80 * S
-            d = (by - ty) * (ax - tx) + (tx - bx) * (ay - ty)
-            if d:
-                l1 = ((by - ty) * (px - tx) + (tx - bx) * (py - ty)) / d
-                l2 = ((ty - ay) * (px - tx) + (ax - tx) * (py - ty)) / d
-                inside = inside or (l1 >= 0 and l2 >= 0 and 1 - l1 - l2 >= 0)
-            row += bytes((255, 255, 255) if inside else red)
-        rows.append(bytes(row))
-    raw = b"".join(rows)
-    def chunk(t, d):
-        return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
-    data = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", S, S, 8, 2, 0, 0, 0)) \
-        + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b"")
-    open(path, "wb").write(data)
+A ting seen from above: a ring of standing stones around an open floor, and one of them stepping
+forward to speak. Run: scripts/make-icon.py
+"""
+import json, math, subprocess
+from pathlib import Path
 
-out = sys.argv[1]
-os.makedirs(out, exist_ok=True)
-images = [{"idiom": "universal", "platform": "ios", "size": "1024x1024", "filename": "icon-1024.png"}]
-png(os.path.join(out, "icon-1024.png"), 1024)
+ROOT = Path(__file__).resolve().parent.parent
+DESIGN = ROOT / "design"
+ICONS = ROOT / "apple/Assets.xcassets/AppIcon.appiconset"
+N = 9
+SPEAKER = 1                    # counted clockwise from the top; its place in the ring is left open
+RING = 312
+STONES = [67, 0, 62, 70, 64, 69, 61, 68, 64]   # each stone's radius: uneven, as stones are
+SPEAKING = (118, 104)          # the speaker's radius, and how far from the middle it stands
+
+def stones(fill, speaker):
+    out = []
+    for i, size in enumerate(STONES):
+        size, r = SPEAKING if i == SPEAKER else (size, RING)
+        a = math.radians(360 / N * i)
+        out.append(f'    <circle cx="{512 + r * math.sin(a):.1f}" cy="{512 - r * math.cos(a):.1f}" r="{size}" '
+                   f'fill="{speaker if i == SPEAKER else fill}"/>')
+    return "\n".join(out)
+
+def svg(top, bottom, fill, speaker, shadow, frame=False):
+    bg = '<rect width="1024" height="1024" fill="url(#bg)"/>'
+    art = f'  {bg}\n  <g filter="url(#shadow)">\n{stones(fill, speaker)}\n  </g>'
+    if frame:  # the Mac's: a rounded tile with room around it
+        art = ('  <g transform="translate(100 100) scale(0.8047)"><g clip-path="url(#tile)">\n' + art + "\n  </g></g>")
+    return f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- Ting: a ring of stones, one stepping forward to speak (scripts/make-icon.py) -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="{top}"/>
+      <stop offset="1" stop-color="{bottom}"/>
+    </linearGradient>
+    <clipPath id="tile"><rect width="1024" height="1024" rx="230"/></clipPath>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="12" stdDeviation="13" flood-color="#2a0705" flood-opacity="{shadow}"/>
+    </filter>
+  </defs>
+{art}
+</svg>
+'''
+
+light = ("#c64434", "#8a2219", "#fbf4e8", "#f2b45a", 0.4)
+FILES = {
+    "logo": svg(*light),
+    "logo-dark": svg("#3a1512", "#1c0a08", "#e9ddcb", "#f2b45a", 0.5),
+    "logo-tinted": svg("#1c1c1c", "#0c0c0c", "#9a9a9a", "#ffffff", 0.5),
+    "logo-mac": svg(*light, frame=True),
+}
+DESIGN.mkdir(exist_ok=True)
+ICONS.mkdir(parents=True, exist_ok=True)
+for name, text in FILES.items():
+    (DESIGN / f"{name}.svg").write_text(text)
+
+def png(name, px, out):
+    subprocess.run(["rsvg-convert", "-w", str(px), "-h", str(px), str(DESIGN / f"{name}.svg"), "-o", str(ICONS / out)], check=True)
+
+for old in ICONS.glob("*.png"):
+    old.unlink()
+images = []
+for name, out, look in (("logo", "icon-1024.png", None), ("logo-dark", "icon-1024-dark.png", "dark"),
+                        ("logo-tinted", "icon-1024-tinted.png", "tinted")):
+    png(name, 1024, out)
+    image = {"idiom": "universal", "platform": "ios", "size": "1024x1024", "filename": out}
+    if look:
+        image["appearances"] = [{"appearance": "luminosity", "value": look}]
+    images.append(image)
+for px in (16, 32, 64, 128, 256, 512, 1024):
+    png("logo-mac", px, f"mac-{px}.png")
 for pt in (16, 32, 128, 256, 512):
     for scale in (1, 2):
-        px = pt * scale
-        name = f"mac-{px}.png"
-        if not os.path.exists(os.path.join(out, name)):
-            png(os.path.join(out, name), px)
-        images.append({"idiom": "mac", "size": f"{pt}x{pt}", "scale": f"{scale}x", "filename": name})
-json.dump({"images": images, "info": {"author": "xcode", "version": 1}}, open(os.path.join(out, "Contents.json"), "w"), indent=2)
+        images.append({"idiom": "mac", "size": f"{pt}x{pt}", "scale": f"{scale}x", "filename": f"mac-{pt * scale}.png"})
+(ICONS / "Contents.json").write_text(json.dumps({"images": images, "info": {"author": "xcode", "version": 1}}, indent=2) + "\n")

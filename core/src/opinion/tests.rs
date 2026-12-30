@@ -623,6 +623,80 @@ fn looks_at_every_source() {
     let _ = files;
 }
 
+/// Net, but Fokus's first article never comes until the test lets it.
+struct SlowFokus {
+    net: Net,
+    go: Mutex<std::sync::mpsc::Receiver<()>>,
+}
+
+impl Fetcher for SlowFokus {
+    fn fetch(
+        &self,
+        url: &str,
+        etag: &str,
+        modified: &str,
+        limit: Duration,
+    ) -> Result<ConditionalPage> {
+        if url.starts_with("https://www.fokus.se/") && url != FOKUS_POSTS {
+            let _ = self
+                .go
+                .lock()
+                .unwrap()
+                .recv_timeout(Duration::from_secs(20));
+        }
+        self.net.fetch(url, etag, modified, limit)
+    }
+}
+
+impl Transport for SlowFokus {
+    fn pause(&self, _: Duration) {}
+    fn fetch_signed(
+        &self,
+        url: &url::Url,
+        cookie: &str,
+        etag: &str,
+        modified: &str,
+        limit: Duration,
+    ) -> Result<ConditionalPage> {
+        self.net.fetch_signed(url, cookie, etag, modified, limit)
+    }
+}
+
+/// The app may be suspended before the slowest source is done: what the others gave is saved.
+#[test]
+fn a_source_is_saved_when_it_is_done_and_the_look_stays_due_until_all_are() {
+    let (h, _lib, files) = setup();
+    let (go, wait) = std::sync::mpsc::channel();
+    let net = SlowFokus {
+        net: Net::new(),
+        go: Mutex::new(wait),
+    };
+    std::thread::scope(|sc| {
+        let look = sc.spawn(|| h.run_with(&net, now(), CET).unwrap());
+        let mut early = read(&files);
+        for _ in 0..500 {
+            early = read(&files);
+            if early.items.iter().any(|r| r.source == "guardian")
+                && early.items.iter().any(|r| r.source == "nrk")
+            {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(early.items.iter().any(|r| r.source == "guardian"));
+        assert!(early.items.iter().any(|r| r.source == "nrk"));
+        assert!(!early.items.iter().any(|r| r.source == "fokus"));
+        assert_eq!(early.last_run, None, "not done yet");
+        drop(go);
+        let r = look.join().unwrap();
+        assert!(r.ran && !r.failed);
+        assert_eq!(r.found as usize, read(&files).items.len());
+    });
+    let done = read(&files);
+    assert!(done.items.iter().any(|r| r.source == "fokus"));
+    assert_eq!(done.last_run, Some(now()));
+}
+
 #[test]
 fn di_is_asked_gently() {
     let (h, _, files) = setup();

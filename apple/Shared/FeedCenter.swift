@@ -2,6 +2,9 @@ import Foundation
 import SwiftUI
 import LuntaCore
 import TingCore
+#if os(iOS)
+import UIKit
+#endif
 
 /// The app's state: the library (a Lunta library in Ting's own folder), the feed on it, and what
 /// is being opened. The core does the work (ting-core's `Feed`: the sources, free-only checks,
@@ -13,6 +16,8 @@ final class FeedCenter: ObservableObject {
     @Published private(set) var view: OpinionView?
     @Published private(set) var sites: [Site] = []
     @Published private(set) var running = false
+    /// Why the last look stopped, when it couldn't save what it found.
+    @Published private(set) var lookProblem: String?
     @Published private(set) var startProblem: String?
     /// While the library is being made ready: moved into iCloud, or fetched from it.
     @Published private(set) var startNote: String?
@@ -97,6 +102,8 @@ final class FeedCenter: ObservableObject {
     func runIfDue() async {
         guard let feed else { return }
         refreshFromCloud()
+        // no look has been finished yet (the app was left during the first): again
+        if view != nil, view?.lastRun == nil { await run(); return }
         #if os(iOS)
         let phone = true
         #else
@@ -105,12 +112,35 @@ final class FeedCenter: ObservableObject {
         if feed.isDue(nowMs: Self.nowMs, tzMin: Self.tz, phone: phone) { await run() } else { reload() }
     }
 
-    /// Looks at every source now, off the main thread.
+    /// Looks at every source now, off the main thread. The core saves each source's pieces when it
+    /// is done, and the slow ones take a minute: they are shown as they come.
     func run() async {
         guard let feed, !running else { return }
         running = true
+        lookProblem = nil
+        #if os(iOS)
+        // left during a look: iOS gives it a little longer
+        var more = UIBackgroundTaskIdentifier.invalid
+        more = UIApplication.shared.beginBackgroundTask(withName: "Looking for pieces") {
+            UIApplication.shared.endBackgroundTask(more)
+            more = .invalid
+        }
+        defer { if more != .invalid { UIApplication.shared.endBackgroundTask(more) } }
+        #endif
         let now = Self.nowMs, tz = Self.tz
-        _ = try? await Task.detached { try feed.run(nowMs: now, tzMin: tz) }.value
+        let showing = Task { @MainActor in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1.5))
+                if !Task.isCancelled { reload() }
+            }
+        }
+        do {
+            _ = try await Task.detached { try feed.run(nowMs: now, tzMin: tz) }.value
+        } catch {
+            NSLog("Ting: the look stopped: %@", "\(error)")
+            lookProblem = error.localizedDescription
+        }
+        showing.cancel()
         running = false
         reload()
     }

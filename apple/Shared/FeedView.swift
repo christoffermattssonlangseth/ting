@@ -16,7 +16,7 @@ struct FeedList: View {
                 Text(p).foregroundStyle(.orange)
             }
             if let v = center.view {
-                if let p = v.problem {
+                if let p = center.lookProblem ?? (center.running ? nil : v.problem) {
                     Section {
                         VStack(alignment: .leading, spacing: 6) {
                             Label("Couldn’t get every list", systemImage: "exclamationmark.triangle")
@@ -34,7 +34,8 @@ struct FeedList: View {
                             Text("Every source is off.").font(.callout).foregroundStyle(.secondary)
                             Button("Choose Sources…") { sources = true }.buttonStyle(.borderless).tint(.ting)
                         } else {
-                            Text(center.running || v.lastRun == nil ? "Looking for the latest pieces…" : "No new pieces in the last ten days.")
+                            Text(center.running ? "Looking for the latest pieces…"
+                                 : v.lastRun == nil ? "Pull down to look for the latest pieces." : "No new pieces in the last ten days.")
                                 .font(.callout).foregroundStyle(.secondary)
                         }
                     }
