@@ -33,6 +33,6 @@ Feed settings, history and items live in `<library>/ting.json`. Validators, 4xx 
 
 - The feed is home (`Shared/FeedView.swift`); `Shared/FeedCenter.swift` opens the library and the `Feed`, refreshes and opens pieces (by DOI through the core, else the page as an EPUB through Paper2EpubKit).
 - Sign-in (`Shared/SignIn.swift`, `Shared/CookieJar.swift`): the site's own page in a web view; Done keeps that site's cookies in the Keychain and turns on its login. `CookieJar` is the core's `CookieSource`. No password is read or kept.
-- `ReaderHost` (`Shared/Reader.swift`) shows a piece; it is a plain web view over the EPUB until LuntaReaderKit's reader replaces it.
-- The library lives in Application Support for now (`Shared/Storage.swift`, `useICloud`).
+- `ReaderHost` (`Shared/Reader.swift`) shows a piece in LuntaReaderKit's reading view.
+- The library lives in iCloud Drive (`iCloud.com.cmlangseth.ting`, Documents/Library), shared by the Mac and iPhone as Lunta shares its own; without iCloud it is in Application Support. A library kept locally before is moved in once (copied, checked, then removed). `Shared/Storage.swift`, `Shared/CloudLibrary.swift`.
 - `scripts/make-icon.py` draws the placeholder icon.

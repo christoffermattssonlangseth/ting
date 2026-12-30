@@ -50,8 +50,13 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
-    # TODO(iCloud): add the iCloud.com.cmlangseth.ting Documents container (entitlements below) once
-    # it is registered for the team, then turn on Storage.useICloud.
+    # the library in iCloud Drive (Shared/Storage.swift): automatic signing registers the container
+    entitlements:
+      path: iOS/Ting.entitlements
+      properties:
+        com.apple.developer.icloud-container-identifiers: [iCloud.com.cmlangseth.ting]
+        com.apple.developer.ubiquity-container-identifiers: [iCloud.com.cmlangseth.ting]
+        com.apple.developer.icloud-services: [CloudDocuments]
     settings:
       base:
         PRODUCT_NAME: Ting
@@ -89,6 +94,9 @@ targets:
       properties:
         com.apple.security.app-sandbox: true
         com.apple.security.network.client: true
+        com.apple.developer.icloud-container-identifiers: [iCloud.com.cmlangseth.ting]
+        com.apple.developer.ubiquity-container-identifiers: [iCloud.com.cmlangseth.ting]
+        com.apple.developer.icloud-services: [CloudDocuments]
     settings:
       base:
         PRODUCT_NAME: Ting

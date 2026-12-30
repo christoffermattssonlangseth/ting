@@ -38,6 +38,11 @@ struct ReaderHost: View {
         problem = nil
         guard let lib = center.lib else { return }
         let id = paperID
+        // in iCloud: the reading view is fetched first (the other device may have added the piece)
+        guard await CloudLibrary.ensureLocal(lib.expectedFilePath(id: id, kind: .epub)) else {
+            problem = "It couldn’t be downloaded from iCloud. Check that you’re online, then try again."
+            return
+        }
         do {
             book = try await Task.detached { try lib.openEpub(id: id) }.value
             try? lib.markOpened(id: id)

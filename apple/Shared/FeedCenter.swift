@@ -14,6 +14,8 @@ final class FeedCenter: ObservableObject {
     @Published private(set) var sites: [Site] = []
     @Published private(set) var running = false
     @Published private(set) var startProblem: String?
+    /// While the library is being made ready: moved into iCloud, or fetched from it.
+    @Published private(set) var startNote: String?
     /// Pieces being made ready to read (by key), and why one couldn't be.
     @Published private(set) var opening: Set<String> = []
     @Published var problem: [String: String] = [:]
@@ -21,6 +23,8 @@ final class FeedCenter: ObservableObject {
     private(set) var lib: Library?
     private var feed: Feed?
     private var timer: Timer?
+    /// iCloud: hears about the other device's changes as they arrive (CloudLibrary.swift).
+    private var opsWatcher: CloudOpsWatcher?
 
     private static var tz: Int32 { Int32(TimeZone.current.secondsFromGMT() / 60) }
     private static var nowMs: Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
@@ -29,9 +33,14 @@ final class FeedCenter: ObservableObject {
 
     func start() async {
         guard feed == nil else { return }
+        let note: @Sendable (String) -> Void = { text in Task { @MainActor in FeedCenter.shared.startNote = text } }
+        // where the library is (iCloud, moving a local one into it the first time), off the main thread
+        let (root, inCloud) = await Task.detached { Storage.resolve(report: note) }.value
+        if inCloud { await CloudLibrary.prepareLogs(root, report: note) }
+        startNote = nil
         do {
             let (lib, feed) = try await Task.detached { () throws -> (Library, Feed) in
-                let root = Storage.libraryURL(), local = Storage.localURL, cache = Storage.cacheURL
+                let local = Storage.localURL, cache = Storage.cacheURL
                 for d in [root, local, cache] { try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true) }
                 let lib = try Library.open(root: root.path, cacheDir: cache.path, deviceId: Storage.deviceID)
                 let feed = Feed(library: lib, libraryDir: root.path, localDir: local.path)
@@ -44,11 +53,35 @@ final class FeedCenter: ObservableObject {
             startProblem = "Couldn’t open Ting’s library: \(error.localizedDescription)"
             return
         }
+        if inCloud { opsWatcher = CloudOpsWatcher { FeedCenter.shared.refreshFromCloud() } }
         reload()
         if view?.lastRun == nil { await run() } else { await runIfDue() }
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 10 * 60, repeats: true) { _ in
             Task { @MainActor in await FeedCenter.shared.runIfDue() }
+        }
+    }
+
+    /// The other device changed the library (its change log, or ting.json): read again. iCloud is
+    /// also asked for the newest version of the change logs here (a no-op when they are current).
+    func refreshFromCloud() {
+        guard let lib, Storage.inCloud else { return }
+        let root = Storage.libraryURL()
+        Task.detached(priority: .utility) {
+            for p in lib.pendingDownloads() where p.contains("/ops/") {
+                CloudLibrary.startDownload(CloudLibrary.realURL(forPlaceholder: p))
+            }
+            let ops = root.appendingPathComponent("ops")
+            for f in (try? FileManager.default.contentsOfDirectory(at: ops, includingPropertiesForKeys: nil)) ?? [] where f.pathExtension == "jsonl" {
+                CloudLibrary.startDownload(f)
+            }
+            let feedFile = root.appendingPathComponent("ting.json")
+            guard CloudLibrary.isDownloaded(feedFile) || !FileManager.default.fileExists(atPath: feedFile.path) else {
+                CloudLibrary.startDownload(feedFile)
+                return
+            }
+            _ = try? lib.refresh()
+            await MainActor.run { FeedCenter.shared.reload() }
         }
     }
 
@@ -63,6 +96,7 @@ final class FeedCenter: ObservableObject {
     /// Once a day at the morning time (a phone leaves the first two hours to a computer).
     func runIfDue() async {
         guard let feed else { return }
+        refreshFromCloud()
         #if os(iOS)
         let phone = true
         #else

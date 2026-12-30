@@ -65,6 +65,10 @@ final class TingReaderStore: ReaderStore {
 
     func savedSummary(_ paperID: String) async -> PaperSummary? {
         let u = summaryURL(paperID)
+        // in iCloud: fetched first, briefly (a dataless file blocks when read)
+        if Storage.inCloud, FileManager.default.fileExists(atPath: u.path) || FileManager.default.fileExists(atPath: u.deletingLastPathComponent().appendingPathComponent(".summary.json.icloud").path) {
+            guard await CloudLibrary.download(u, timeout: 6) else { return nil }
+        }
         return await Task.detached(priority: .utility) {
             guard let d = try? Data(contentsOf: u) else { return nil }
             return PaperSummary.decode(d)
@@ -228,8 +232,20 @@ final class ReadingPlaces {
         let dir = folder(root), ownName = self.ownName
         let (best, bestMine, kinds) = await Task.detached(priority: .userInitiated) { () -> (ReadingSpot?, Bool, [String: Int]) in
             let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
+            // other devices' files: iCloud placeholders, or local copies older than iCloud's (the
+            // other device read further): asked for at once and waited for together, briefly
+            let urls = Set(files.compactMap { f -> URL? in
+                let u = f.pathExtension == "icloud" && f.lastPathComponent.hasPrefix(".") ? CloudLibrary.realURL(forPlaceholder: f.path) : f
+                return u.pathExtension == "json" ? u : nil
+            }).sorted { $0.path < $1.path }
+            let others = urls.filter { $0.lastPathComponent != ownName }
+            others.forEach(CloudLibrary.startDownload)
+            let deadline = Date().addingTimeInterval(2)
+            while Date() < deadline, others.contains(where: { !CloudLibrary.isCurrent($0) }) {
+                try? await Task.sleep(for: .milliseconds(150))
+            }
             var best: ReadingSpot?, bestMine = false, kinds: [String: Int] = [:]
-            for u in files where u.pathExtension == "json" {
+            for u in urls where CloudLibrary.isDownloaded(u) {     // (a dataless file would block the read)
                 let all = Self.read(u)
                 let mine = u.lastPathComponent == ownName
                 if !mine, let kind = all.values.max(by: { $0.at < $1.at })?.device { kinds[kind, default: 0] += 1 }

@@ -53,7 +53,11 @@ struct FeedList: View {
                     }
                 }
             } else if center.startProblem == nil {
-                ProgressView().frame(maxWidth: .infinity)
+                VStack(spacing: 8) {
+                    ProgressView()
+                    if let note = center.startNote { Text(note).font(.callout).foregroundStyle(.secondary) }
+                }
+                .frame(maxWidth: .infinity)
             }
         }
         #if os(iOS)
