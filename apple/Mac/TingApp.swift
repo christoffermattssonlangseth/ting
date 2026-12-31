@@ -32,10 +32,22 @@ struct TingApp: App {
 /// The feed beside the piece you read.
 struct RootView: View {
     @State private var reading: String?
+    /// Beside the piece: the Library instead of the feed.
+    @State private var library = false
 
     var body: some View {
         NavigationSplitView {
-            FeedList { reading = $0 }
+            Group {
+                if library { LibraryView { reading = $0 } } else { FeedList(read: { reading = $0 }) }
+            }
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    Picker("Show", selection: $library) {
+                        Text("Feed").tag(false)
+                        Text("Library").tag(true)
+                    }
+                    .pickerStyle(.segmented).labelsHidden()
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                }
                 .navigationSplitViewColumnWidth(min: 340, ideal: 400, max: 520)
         } detail: {
             if let reading {

@@ -71,6 +71,7 @@ struct PieceReader: View {
     let store: TingReaderStore
     let shareURL: URL?
 
+    @ObservedObject private var center = FeedCenter.shared
     @StateObject private var controller = TingReaderController()
     @StateObject private var position = PositionKeeper()
     @StateObject private var summary = SummaryMaker()
@@ -167,6 +168,10 @@ struct PieceReader: View {
             // the narration plays on (NowPlaying holds it); the page no longer follows it
             narrator.onHighlight = nil
         }
+        // a highlight of the piece already open, tapped in the Library beside it (Mac)
+        .onChange(of: center.revealing?.highlight) { _, _ in
+            if controller.pageDrawn, let h = center.takeReveal(paperID) { controller.revealHighlight(h) }
+        }
         .onChange(of: phase) { _, p in
             if p != .active { position.saveNow(paperID, controller: controller) }
         }
@@ -224,6 +229,11 @@ struct PieceReader: View {
                 Toggle(isOn: $paged) { Label("Turn Pages", systemImage: "book") }
                     .help(paged ? "Scroll instead of turning pages" : "Turn pages (swipe, or the arrow keys and space)")
                 Divider()
+                let later = center.isLater(paperID)
+                Button { center.setLater(paperID, !later) } label: {
+                    Label(later ? "Remove from Later" : "Read Later", systemImage: later ? "bookmark.slash" : "bookmark")
+                }
+                Divider()
                 Picker("Theme", selection: $themeName) {
                     ForEach(ReaderTheme.allCases) { Text($0.name).tag($0.rawValue) }
                 }
@@ -249,6 +259,11 @@ struct PieceReader: View {
             position.pageReady(id, store: store, controller: controller)
             summary.pageReady(id, store: store, controller: controller)
             if NowPlaying.shared.narrator(for: id) === narrator { follow(narrator, controller) }
+            // the page's language put right, for hyphenation and VoiceOver
+            Task { [weak controller] in
+                guard let controller, let lang = PieceLanguage.of(await controller.narrationItems()) else { return }
+                _ = try? await controller.webView?.evaluateJavaScript("document.documentElement.lang = '\(lang)'; true")
+            }
         }
         editor.use(store, paper: id, controller: controller)
         let editor = editor
@@ -267,7 +282,11 @@ struct PieceReader: View {
         controller.onEditNote = { ann in editNote(ann) }
         controller.onRemove = { ann in editor.remove(ann) }
         controller.onShake = { if editor.canUndo { askUndo = true } }
-        position.onSettled = { [weak find] in find?.pageSettled() }
+        position.onSettled = { [weak find, weak controller] in
+            find?.pageSettled()
+            // opened from a highlight in the Library: to it, not to where you left off
+            if let h = FeedCenter.shared.takeReveal(id) { controller?.revealHighlight(h) }
+        }
         find.use(controller)
     }
 
@@ -290,7 +309,9 @@ struct PieceReader: View {
         Task {
             let items = await controller.narrationItems()
             guard !items.isEmpty else { return }
-            narrator.setLanguage(await controller.pageLanguage())
+            // the reading view says English for every web page: the text itself tells
+            let page = await controller.pageLanguage()
+            narrator.setLanguage(PieceLanguage.of(items) ?? page)
             narrator.load(items, title: store.paperInfo(paperID)?.title ?? "")
             narrator.paperID = paperID
             follow(narrator, controller)

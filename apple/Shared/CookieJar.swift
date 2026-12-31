@@ -39,8 +39,12 @@ final class CookieJar: CookieSource, @unchecked Sendable {
 
     // MARK: The app's side
 
-    /// Whether we hold cookies for this site.
-    func has(_ siteID: String) -> Bool { lock.withLock { loadedLocked()[siteID]?.isEmpty == false } }
+    /// Whether this device is signed in to the site: it holds cookies for it that haven't run out.
+    /// (The site's `login` is shared with the other devices; the cookies never leave this one.)
+    func signedIn(_ site: Site) -> Bool {
+        guard let host = URL(string: site.url)?.host else { return false }
+        return cookieHeader(host: host) != nil
+    }
 
     /// Keeps these cookies for the site (replacing what it had).
     func save(_ cookies: [HTTPCookie], for siteID: String) -> Bool {

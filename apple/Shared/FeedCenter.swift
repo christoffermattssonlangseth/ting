@@ -15,6 +15,8 @@ final class FeedCenter: ObservableObject {
 
     @Published private(set) var view: OpinionView?
     @Published private(set) var sites: [Site] = []
+    /// Ready-made groups of sites (AI).
+    @Published private(set) var groups: [SourceGroup] = []
     @Published private(set) var running = false
     /// Why the last look stopped, when it couldn't save what it found.
     @Published private(set) var lookProblem: String?
@@ -24,6 +26,11 @@ final class FeedCenter: ObservableObject {
     /// Pieces being made ready to read (by key), and why one couldn't be.
     @Published private(set) var opening: Set<String> = []
     @Published var problem: [String: String] = [:]
+    /// Goes up when the library changed (a piece kept, put in Later, removed; the other device's
+    /// changes): the Library screen reads it again.
+    @Published private(set) var libraryChanges = 0
+    /// A highlight to show in its piece once that is open (tapped in the Library).
+    @Published private(set) var revealing: (paper: String, highlight: String)?
 
     private(set) var lib: Library?
     private var feed: Feed?
@@ -86,7 +93,10 @@ final class FeedCenter: ObservableObject {
                 return
             }
             _ = try? lib.refresh()
-            await MainActor.run { FeedCenter.shared.reload() }
+            await MainActor.run {
+                FeedCenter.shared.reload()
+                FeedCenter.shared.libraryChanges += 1
+            }
         }
     }
 
@@ -94,6 +104,7 @@ final class FeedCenter: ObservableObject {
         guard let feed else { return }
         view = feed.view(nowMs: Self.nowMs, tzMin: Self.tz)
         sites = feed.listSites()
+        groups = feed.listGroups()
     }
 
     // MARK: Looking
@@ -150,6 +161,18 @@ final class FeedCenter: ObservableObject {
     func setSource(_ id: String, on: Bool) {
         try? feed?.setSource(id: id, on: on)
         reload()
+    }
+
+    /// A ready-made group of sites on or off; turned on, its pieces are looked for at once (after a
+    /// look already going on, which doesn't know its sites).
+    func setGroup(_ id: String, on: Bool) {
+        do { try feed?.setGroup(id: id, on: on) } catch { NSLog("Ting: the group %@: %@", id, "\(error)") }
+        reload()
+        guard on else { return }
+        Task {
+            while running { try? await Task.sleep(for: .milliseconds(500)) }
+            await run()
+        }
     }
 
     /// Finds a site's feed (or watches the page). Its pieces come with the next look, started here.
@@ -212,8 +235,13 @@ final class FeedCenter: ObservableObject {
     func prepare(_ item: OpinionItemView) async -> String? {
         guard let lib, let feed, !opening.contains(item.key) else { return nil }
         if let id = libraryID(item), lib.paper(id: id)?.hasEpub == true { return id }
-        opening.insert(item.key)
         problem[item.key] = nil
+        // found by another device that is signed in; here the page would come cut short
+        if item.subscription, cookie(item) == nil {
+            problem[item.key] = "For subscribers: sign in to \(item.source) on this device (in Sources) to read it here."
+            return nil
+        }
+        opening.insert(item.key)
         defer { opening.remove(item.key) }
         var id: String?
         do {
@@ -237,8 +265,55 @@ final class FeedCenter: ObservableObject {
         let key = item.key
         try? await Task.detached { try feed.filed(key: key, id: id) }.value
         reload()
-        if lib.paper(id: id)?.hasEpub != true { problem[item.key] = "Too little text on the page for a reading view. Open it in your browser." }
+        guard lib.paper(id: id)?.hasEpub == true else {
+            problem[item.key] = Self.tooLittle
+            return nil
+        }
+        libraryChanges += 1
         return id
+    }
+
+    private static let tooLittle = "Too little text on the page for a reading view. Open it in your browser."
+
+    /// The piece in the library and ready to read, if it is.
+    func kept(_ item: OpinionItemView) -> Paper? {
+        guard let id = libraryID(item), let p = lib?.paper(id: id), p.hasEpub else { return nil }
+        return p
+    }
+
+    // MARK: Later (the library's Must Read list, so Lunta's core syncs it)
+
+    /// Fetches the piece now and keeps it in Later: on this device to read without a network, and
+    /// in the library after the feed has dropped it.
+    func later(_ item: OpinionItemView) async {
+        if let id = await prepare(item) { setLater(id, true) }
+    }
+
+    func setLater(_ id: String, _ on: Bool) {
+        do { try lib?.setMustRead(id: id, mustRead: on) } catch { NSLog("Ting: Later: %@", "\(error)") }
+        libraryChanges += 1
+    }
+
+    func isLater(_ id: String) -> Bool { lib?.paper(id: id)?.mustRead == true }
+
+    /// Out of the library, to its Recently Deleted (its highlights with it); `putBack` undoes it.
+    func removePiece(_ id: String) {
+        do { try lib?.deletePaper(id: id) } catch { NSLog("Ting: remove: %@", "\(error)") }
+        libraryChanges += 1
+    }
+
+    func putBack(_ id: String) {
+        do { _ = try lib?.restorePaper(id: id) } catch { NSLog("Ting: put back: %@", "\(error)") }
+        libraryChanges += 1
+    }
+
+    func reveal(_ highlight: String, in paper: String) { revealing = (paper, highlight) }
+
+    /// The highlight to show in this piece, once.
+    func takeReveal(_ paper: String) -> String? {
+        guard let r = revealing, r.paper == paper else { return nil }
+        revealing = nil
+        return r.highlight
     }
 
     private func addWebPage(_ item: OpinionItemView, lib: Library) async throws -> String {
@@ -253,14 +328,15 @@ final class FeedCenter: ObservableObject {
         if meta.title.isEmpty { meta.title = item.title }
         if meta.authors.isEmpty { meta.authors = item.authors }
         if meta.journal.isEmpty { meta.journal = item.source }
-        let book = await WebArticle.epub(page)
+        // nothing to read: not kept at all
+        guard let book = await WebArticle.epub(page) else { throw TingError(Self.tooLittle) }
         let m = meta
         if let existing = lib.findByUrl(url: page.url) {
             let eid = existing.id
-            if let book { _ = try await Task.detached { try lib.addMissingFiles(id: eid, pdf: nil, epub: book.epub, fulltext: book.text) }.value }
+            _ = try await Task.detached { try lib.addMissingFiles(id: eid, pdf: nil, epub: book.epub, fulltext: book.text) }.value
             return eid
         }
-        return try await Task.detached { try lib.addPaper(meta: m, pdf: nil, epub: book?.epub, fulltext: book?.text) }.value.id
+        return try await Task.detached { try lib.addPaper(meta: m, pdf: nil, epub: book.epub, fulltext: book.text) }.value.id
     }
 
     /// A signed-in site's piece is fetched with its cookies.
@@ -284,3 +360,4 @@ extension OpinionItemView: @retroactive Identifiable {
 
 extension OpinionSourceView: @retroactive Identifiable {}
 extension Site: @retroactive Identifiable {}
+extension SourceGroup: @retroactive Identifiable {}

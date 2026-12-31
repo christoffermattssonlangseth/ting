@@ -7,6 +7,8 @@ struct FeedList: View {
     @ObservedObject private var center = FeedCenter.shared
     /// A piece is ready to read (its paper id in the library).
     var read: (String) -> Void
+    /// Opens the Library (iPhone, iPad; the Mac has it beside the feed).
+    var library: (() -> Void)?
     @State private var sources = false
     @State private var settings = false
 
@@ -84,6 +86,9 @@ struct FeedList: View {
             ToolbarItem(placement: .topBarLeading) {
                 Button { settings = true } label: { Label("Settings", systemImage: "gearshape") }
             }
+            ToolbarItem(placement: .topBarLeading) {
+                if let library { Button(action: library) { Label("Library", systemImage: "books.vertical") } }
+            }
             #endif
         }
         .sheet(isPresented: $sources) {
@@ -130,12 +135,27 @@ private struct FeedRowLink: View {
             #else
             .onTapGesture(count: 2) { open() }
             #endif
+            .swipeActions(edge: .leading) { LaterButton(item: item).tint(.ting) }
             .swipeActions { Button("Not for Me", systemImage: "hand.thumbsdown") { center.dismiss(item) }.tint(.gray) }
             .contextMenu { FeedItemMenu(item: item, read: open) }
     }
 
     private func open() {
         Task { if let id = await center.prepare(item) { read(id) } }
+    }
+}
+
+/// Later: fetches the piece and keeps it in the Library's Later list, or takes it off.
+struct LaterButton: View {
+    @ObservedObject private var center = FeedCenter.shared
+    let item: OpinionItemView
+
+    var body: some View {
+        if let p = center.kept(item), p.mustRead {
+            Button("Remove from Later", systemImage: "bookmark.slash") { center.setLater(p.id, false) }
+        } else {
+            Button("Read Later", systemImage: "bookmark") { Task { await center.later(item) } }
+        }
     }
 }
 
@@ -148,6 +168,7 @@ struct FeedItemMenu: View {
 
     var body: some View {
         Button("Read", systemImage: "book", action: read)
+        LaterButton(item: item)
         if let url = URL(string: item.link) {
             Button("Open in Browser", systemImage: "safari") { openURL(url) }
         }
@@ -191,12 +212,13 @@ struct FeedRow: View {
             if let p = center.problem[item.key] { Text(p).font(.caption).foregroundStyle(.orange) }
             HStack(spacing: 4) {
                 let busy = center.opening.contains(item.key)
+                let kept = center.kept(item)
                 Button(action: read) {
                     HStack(spacing: 4) {
                         if busy {
                             ProgressView().controlSize(.mini).tint(.white)
                         } else {
-                            Image(systemName: center.libraryID(item) == nil ? "book" : "checkmark.circle.fill")
+                            Image(systemName: kept == nil ? "book" : kept?.mustRead == true ? "bookmark.fill" : "checkmark.circle.fill")
                         }
                         Text(busy ? "Getting it…" : "Read")
                     }
@@ -207,6 +229,12 @@ struct FeedRow: View {
                 }
                 .buttonStyle(.borderless).disabled(busy)
                 .help("Read it in Ting (kept in your library)")
+                Button {
+                    if let kept, kept.mustRead { center.setLater(kept.id, false) } else { Task { await center.later(item) } }
+                } label: { icon(kept?.mustRead == true ? "bookmark.fill" : "bookmark", Color.ting) }
+                    .buttonStyle(.borderless).disabled(busy)
+                    .accessibilityLabel(kept?.mustRead == true ? "Remove from Later" : "Read Later")
+                    .help("Keeps it in the Library, to read later also without a network")
                 if let url = URL(string: item.link) {
                     Button { openURL(url) } label: { icon("safari", Color.ting) }
                         .buttonStyle(.borderless)

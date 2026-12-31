@@ -25,6 +25,60 @@ pub struct Site {
     pub login: bool,
 }
 
+/// Sites that go together, added and turned on with one tap. Off until then.
+struct Group {
+    id: &'static str,
+    name: &'static str,
+    /// (site id, name, home, feed): the ids are fixed, so two devices add the same site.
+    sites: &'static [(&'static str, &'static str, &'static str, &'static str)],
+}
+
+const GROUPS: [Group; 1] = [Group {
+    id: "ai",
+    name: "AI",
+    sites: &[
+        (
+            "ai-normaltech",
+            "AI as Normal Technology",
+            "https://www.normaltech.ai/",
+            "https://www.normaltech.ai/feed",
+        ),
+        (
+            "ai-oneusefulthing",
+            "One Useful Thing",
+            "https://www.oneusefulthing.org/",
+            "https://www.oneusefulthing.org/feed",
+        ),
+        (
+            "ai-hyperdimensional",
+            "Hyperdimensional",
+            "https://www.hyperdimensional.co/",
+            "https://www.hyperdimensional.co/feed",
+        ),
+        (
+            "ai-techpolicypress",
+            "Tech Policy Press",
+            "https://www.techpolicy.press/",
+            "https://www.techpolicy.press/rss/feed.xml",
+        ),
+    ],
+}];
+
+/// A group as Sources shows it.
+#[derive(Clone, Debug, Eq, PartialEq, uniffi::Record)]
+pub struct SourceGroup {
+    pub id: String,
+    pub name: String,
+    /// its sites' names
+    pub sites: Vec<String>,
+    /// how many of them are added and on
+    pub on: u32,
+}
+
+fn same_list(a: &str, b: &str) -> bool {
+    webmeta::url_key(a) == webmeta::url_key(b)
+}
+
 fn public_url(raw: &str) -> Option<Url> {
     let mut url = Url::parse(raw).ok()?;
     url.set_fragment(None);
@@ -176,6 +230,65 @@ impl Feed {
         })
     }
 
+    fn groups(&self) -> Vec<SourceGroup> {
+        let state = self.state();
+        GROUPS
+            .iter()
+            .map(|g| SourceGroup {
+                id: g.id.into(),
+                name: g.name.into(),
+                sites: g.sites.iter().map(|s| s.1.into()).collect(),
+                on: g
+                    .sites
+                    .iter()
+                    .filter(|(_, _, _, list)| {
+                        state
+                            .sites
+                            .iter()
+                            .any(|x| x.on && same_list(&x.list_url, list))
+                    })
+                    .count() as u32,
+            })
+            .collect()
+    }
+
+    /// On: adds the sites that aren't there (one the reader added already is used as it is) and
+    /// turns them on. Off: turns them off, keeping them in the reader's sites.
+    fn turn_group(&self, id: &str, on: bool) -> Result<()> {
+        let group = GROUPS
+            .iter()
+            .find(|g| g.id == id)
+            .ok_or_else(|| CoreError::NotFound(id.into()))?;
+        let _guard = self.lock.lock().unwrap();
+        let ids = change(&self.files, |s| {
+            let mut ids = vec![];
+            for (id, name, url, list_url) in group.sites {
+                match s.sites.iter().find(|x| same_list(&x.list_url, list_url)) {
+                    Some(x) if x.on != on => ids.push(x.id.clone()),
+                    Some(_) => {}
+                    None if on => {
+                        s.sites.push(Site {
+                            id: (*id).into(),
+                            name: (*name).into(),
+                            url: (*url).into(),
+                            list_url: (*list_url).into(),
+                            kind: SiteKind::Feed,
+                            on: false,
+                            login: false,
+                        });
+                        ids.push((*id).into());
+                    }
+                    None => {}
+                }
+            }
+            ids
+        })?;
+        for id in ids {
+            set_source(&self.files, &id, on)?;
+        }
+        Ok(())
+    }
+
     fn update_site(&self, id: &str, login: Option<bool>) -> Result<()> {
         let _guard = self.lock.lock().unwrap();
         let state = self.state();
@@ -234,6 +347,16 @@ impl Feed {
 
     pub fn list_sites(&self) -> Vec<Site> {
         self.state().sites
+    }
+
+    /// Ready-made groups of sites (AI), off until turned on.
+    pub fn list_groups(&self) -> Vec<SourceGroup> {
+        self.groups()
+    }
+
+    /// A whole group on or off. Its pieces arrive on the next run.
+    pub fn set_group(&self, id: String, on: bool) -> Result<()> {
+        self.turn_group(&id, on)
     }
 
     pub fn remove_site(&self, id: String) -> Result<()> {

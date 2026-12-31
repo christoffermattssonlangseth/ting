@@ -27,18 +27,24 @@ struct TingApp: App {
 
 /// The feed is home; a piece opens on top of it.
 struct RootView: View {
-    @State private var path: [String] = []
+    enum Place: Hashable { case library, piece(String) }
+    @State private var path: [Place] = []
     @ObservedObject private var playing = NowPlaying.shared
 
     var body: some View {
         NavigationStack(path: $path) {
-            FeedList { id in path = [id] }
-                .navigationDestination(for: String.self) { ReaderHost(paperID: $0) }
+            FeedList(read: { id in path = [.piece(id)] }, library: { path = [.library] })
+                .navigationDestination(for: Place.self) { place in
+                    switch place {
+                    case .library: LibraryView { id in path.append(.piece(id)) }
+                    case .piece(let id): ReaderHost(paperID: id)
+                    }
+                }
                 // a piece read aloud after its reader was left: its player under the feed
                 .safeAreaInset(edge: .bottom) {
                     if let n = playing.narrator, playing.readersShown == 0 {
                         ListenBar(narrator: n, stop: { n.stop() })
-                            .onTapGesture { if !n.paperID.isEmpty { path = [n.paperID] } }
+                            .onTapGesture { if !n.paperID.isEmpty { path = [.piece(n.paperID)] } }
                     }
                 }
         }

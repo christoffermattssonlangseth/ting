@@ -1169,6 +1169,73 @@ fn add_site_discovers_alternate_and_tags_only_free_articles() {
 }
 
 #[test]
+fn the_ai_group_goes_on_and_off_in_one_go_and_uses_a_site_already_added() {
+    const NORMAL: &str = "https://www.normaltech.ai/feed";
+    let (feed, net) = just_sites();
+    let rss = |host: &str| {
+        format!(
+            r#"<rss version="2.0"><channel><title>Mine</title>
+            <item><link>https://{host}/p/a-piece</link><title>On {host}</title></item></channel></rss>"#
+        )
+    };
+    for (host, list) in [
+        ("www.normaltech.ai", NORMAL),
+        (
+            "www.oneusefulthing.org",
+            "https://www.oneusefulthing.org/feed",
+        ),
+        (
+            "www.hyperdimensional.co",
+            "https://www.hyperdimensional.co/feed",
+        ),
+        (
+            "www.techpolicy.press",
+            "https://www.techpolicy.press/rss/feed.xml",
+        ),
+    ] {
+        net.set(list, &rss(host), "v1");
+        net.set(
+            &format!("https://{host}/p/a-piece"),
+            "<title>Free</title>",
+            "",
+        );
+    }
+    let group = feed.list_groups().remove(0);
+    assert_eq!((group.id.as_str(), group.sites.len()), ("ai", 4));
+    assert!(
+        group.on == 0 && feed.list_sites().is_empty(),
+        "off at first"
+    );
+
+    let mine = feed.add_site_with(&net, NORMAL).unwrap();
+    assert_eq!(feed.list_groups()[0].on, 1);
+    feed.set_group("ai".into(), true).unwrap();
+    feed.set_group("ai".into(), true).unwrap();
+    assert_eq!(feed.list_groups()[0].on, 4);
+    let sites = feed.list_sites();
+    assert_eq!(sites.len(), 4, "none twice");
+    assert_eq!(sites[0], mine);
+    assert_eq!(feed.run_with(&net, now(), CET).unwrap().found, 4);
+
+    feed.set_source("ai-hyperdimensional".into(), false)
+        .unwrap();
+    assert_eq!(feed.list_groups()[0].on, 3);
+    assert_eq!(feed.view(now(), CET).items.len(), 3);
+    feed.set_group("ai".into(), true).unwrap();
+    assert_eq!(feed.view(now(), CET).items.len(), 4);
+
+    feed.set_group("ai".into(), false).unwrap();
+    assert!(feed.view(now(), CET).items.is_empty());
+    assert!(feed.list_sites().iter().all(|s| !s.on));
+    net.clear();
+    assert!(!feed.run_with(&net, now(), CET).unwrap().ran);
+    feed.remove_site("ai-techpolicypress".into()).unwrap();
+    feed.set_group("ai".into(), true).unwrap();
+    assert_eq!(feed.list_sites().len(), 4, "a removed one comes back");
+    assert!(feed.set_group("none".into(), true).is_err());
+}
+
+#[test]
 fn add_site_finds_atom_at_common_path() {
     let (feed, net) = just_sites();
     net.set(HOME, WITHOUT_FEED, "home");
@@ -1238,7 +1305,8 @@ fn login_rechecks_paid_pages_and_scopes_cookies_to_the_signed_in_origin() {
     assert_eq!(net.calls("https://daily.test/free"), 1);
     assert!(items.iter().all(|i| i.subscription));
     assert!(items.iter().any(|i| i.title == "Paid"));
-    assert_eq!(*cookies.0.lock().unwrap(), ["daily.test"; 2]);
+    // whether this device is signed in, then the list and the paid page
+    assert_eq!(*cookies.0.lock().unwrap(), ["daily.test"; 3]);
     let expected = [RSS, "https://daily.test/paid"]
         .map(|u| (u.to_string(), "session=test-secret".to_string()));
     assert_eq!(*net.signed.lock().unwrap(), expected);
@@ -1256,7 +1324,7 @@ fn login_rechecks_paid_pages_and_scopes_cookies_to_the_signed_in_origin() {
     ] {
         let _ = fetcher.fetch(url, "", "", PAGE_LIMIT);
     }
-    assert_eq!(cookies.0.lock().unwrap().len(), 2);
+    assert_eq!(cookies.0.lock().unwrap().len(), 3);
     feed.set_login(site.id.clone(), false).unwrap();
     // A worker created before logout must stop using cookies, too.
     assert!(fetcher.fetch(RSS, "", "", PAGE_LIMIT).is_err());
@@ -1265,6 +1333,30 @@ fn login_rechecks_paid_pages_and_scopes_cookies_to_the_signed_in_origin() {
     assert_eq!(items.len(), 1);
     assert!(!items[0].subscription);
     assert_eq!(net.signed.lock().unwrap().len(), 2);
+}
+
+/// The login comes with the library to a second device, the cookies don't.
+#[test]
+fn a_device_without_the_cookies_lists_only_the_free_pieces_of_a_signed_in_site() {
+    let (feed, net) = just_sites();
+    let site = feed.add_site_with(&net, HOME).unwrap();
+    feed.set_login(site.id.clone(), true).unwrap();
+    assert_eq!(feed.run_with(&net, now(), CET).unwrap().found, 1);
+    let items = of(&feed.view(now(), CET), &site.id);
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].title, "Free");
+    assert!(!items[0].subscription);
+    assert!(net.signed.lock().unwrap().is_empty());
+    assert!(
+        feed.list_sites()[0].login,
+        "the other device stays signed in"
+    );
+
+    // signed in here too: the paid piece comes
+    feed.set_cookie_source(Some(Arc::new(Cookies::default())));
+    assert_eq!(feed.run_with(&net, now(), CET).unwrap().found, 1);
+    let items = of(&feed.view(now(), CET), &site.id);
+    assert!(items.iter().any(|i| i.title == "Paid" && i.subscription));
 }
 
 #[test]
@@ -1318,6 +1410,7 @@ fn user_site_4xx_on_list_or_article_pauses_until_local_midnight() {
 #[test]
 fn login_changes_never_bring_back_a_dismissed_piece() {
     let (feed, net) = just_sites();
+    feed.set_cookie_source(Some(Arc::new(Cookies::default())));
     let site = feed.add_site_with(&net, HOME).unwrap();
     feed.run_with(&net, now(), CET).unwrap();
     let free = &feed.view(now(), CET).items[0];

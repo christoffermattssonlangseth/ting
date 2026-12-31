@@ -286,6 +286,21 @@ final class ReadingPlaces {
         return FoundSpot(spot: best, mine: bestMine, ofKind: allKinds[best.device] ?? 1)
     }
 
+    /// When each piece was last read, on any device (from the places' files that are here).
+    nonisolated static func lastRead(_ root: URL) -> [String: Date] {
+        let dir = root.appendingPathComponent("positions", isDirectory: true)
+        var out: [String: Date] = [:]
+        for f in (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [] {
+            guard f.pathExtension == "json" else {
+                if f.pathExtension == "icloud" { CloudLibrary.startDownload(CloudLibrary.realURL(forPlaceholder: f.path)) }
+                continue
+            }
+            guard CloudLibrary.isDownloaded(f) else { CloudLibrary.startDownload(f); continue }   // (a dataless file would block)
+            for (paper, spot) in read(f) where spot.at > out[paper] ?? .distantPast { out[paper] = spot.at }
+        }
+        return out
+    }
+
     nonisolated static func read(_ url: URL) -> [String: ReadingSpot] {
         guard let d = try? Data(contentsOf: url) else { return [:] }
         return (try? JSONDecoder().decode([String: ReadingSpot].self, from: d)) ?? [:]

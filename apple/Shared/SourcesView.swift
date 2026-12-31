@@ -14,17 +14,42 @@ struct SourcesView: View {
             } header: { Text("Sources") } footer: {
                 Text("Looked at once a day at your morning time, and when you refresh. Only free pieces are listed from Fokus, Di, VG and Aftenposten. Science and Cell pieces may need your institution’s access.")
             }
+            if !center.groups.isEmpty {
+                Section {
+                    ForEach(center.groups) { g in
+                        Toggle(isOn: Binding(get: { g.on > 0 }, set: { center.setGroup(g.id, on: $0) })) {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(g.name)
+                                Text(g.sites.formatted(.list(type: .and))).font(.caption).foregroundStyle(.secondary)
+                                if g.on > 0, Int(g.on) < g.sites.count {
+                                    HStack {
+                                        Text("\(Int(g.on)) of \(g.sites.count) on").foregroundStyle(.secondary)
+                                        Button("Turn On All") { center.setGroup(g.id, on: true) }.buttonStyle(.borderless)
+                                    }
+                                    .font(.caption)
+                                }
+                            }
+                        }
+                        .tint(.ting)
+                    }
+                } header: { Text("Groups") } footer: {
+                    Text("Turns on several sites at once. They are then among your sites below, where each can be turned off.")
+                }
+            }
             Section {
                 ForEach(center.sites) { site in
                     VStack(alignment: .leading, spacing: 6) {
                         if let s = center.view?.sources.first(where: { $0.id == site.id }) { toggle(s) }
                         HStack(spacing: 12) {
                             Text(site.kind == .feed ? "Feed" : "Page").font(.caption).foregroundStyle(.secondary)
-                            if site.login {
+                            let here = site.login && CookieJar.shared.signedIn(site)
+                            if here {
                                 Label("Signed in", systemImage: "person.crop.circle.badge.checkmark").font(.caption).foregroundStyle(.secondary)
+                            } else if site.login {
+                                Label("Not signed in on this device", systemImage: "person.crop.circle.badge.questionmark").font(.caption).foregroundStyle(.orange)
                             }
                             Spacer()
-                            if site.login {
+                            if here {
                                 Button("Sign Out") { center.signOut(site) }.font(.caption)
                             } else {
                                 Button("Sign in…") { signingIn = site }.font(.caption)

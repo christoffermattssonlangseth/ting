@@ -126,7 +126,7 @@ fn is_false(b: &bool) -> bool {
 
 // ---- the sources ----
 mod sites;
-pub use sites::{Site, SiteKind};
+pub use sites::{Site, SiteKind, SourceGroup};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Source<'a> {
@@ -1198,8 +1198,25 @@ fn run(feed: &Feed, fetcher: &dyn Transport, now: i64, tz_min: i32) -> Result<Op
     let files = &feed.files;
     let s = read_to_change::<OpinionState>(&path(files))?;
     let local = LocalState::read(files);
+    // The login is shared with the reader's other devices, the cookies are not. Where they are
+    // missing, the site is looked at as anyone sees it: its free pieces, not stubs of the paid.
+    let signed_out: Vec<Site> = s
+        .sites
+        .iter()
+        .filter(|x| x.on && x.login && !feed.signed_in(x))
+        .map(|x| Site {
+            login: false,
+            ..x.clone()
+        })
+        .collect();
     let sources: Vec<Source> = s
         .sources()
+        .map(|x| match x {
+            Source::User(site) => {
+                Source::User(signed_out.iter().find(|o| o.id == site.id).unwrap_or(site))
+            }
+            _ => x,
+        })
         .filter(|x| {
             s.is_on(*x)
                 && local
@@ -1262,7 +1279,8 @@ fn run(feed: &Feed, fetcher: &dyn Transport, now: i64, tz_min: i32) -> Result<Op
             for (i, src, mut look) in rx {
                 failed &= look.failed;
                 let problem = look.problem.take();
-                let (n, kept) = save_look(feed, src, look, now, tomorrow)?;
+                let away = signed_out.iter().any(|o| o.id == src.id());
+                let (n, kept) = save_look(feed, src, away, look, now, tomorrow)?;
                 found += n;
                 if let Some(p) = problem.filter(|_| kept) {
                     problems.push((i, p));
@@ -1295,8 +1313,16 @@ fn run(feed: &Feed, fetcher: &dyn Transport, now: i64, tz_min: i32) -> Result<Op
 }
 
 /// Saves what one source's look found: how many new pieces, and whether the look still counted
-/// (not if the source was removed, turned off or changed its access meanwhile).
-fn save_look(feed: &Feed, src: Source, look: Look, now: i64, tomorrow: i64) -> Result<(u32, bool)> {
+/// (not if the source was removed, turned off or changed its access meanwhile). `away`: signed in
+/// on another device only, so looked at without the login.
+fn save_look(
+    feed: &Feed,
+    src: Source,
+    away: bool,
+    look: Look,
+    now: i64,
+    tomorrow: i64,
+) -> Result<(u32, bool)> {
     let files = &feed.files;
     // Never hold the write lock across requests or callbacks.
     let _guard = feed.lock.lock().unwrap();
@@ -1309,7 +1335,13 @@ fn save_look(feed: &Feed, src: Source, look: Look, now: i64, tomorrow: i64) -> R
     if look.refused {
         local.paused_until.insert(src.id().into(), tomorrow);
     }
-    if current.source(src.id()) != Some(src) || !current.is_on(src) {
+    let same = match (current.source(src.id()), src) {
+        (Some(Source::User(c)), Source::User(x)) if away => {
+            c.login && c.list_url == x.list_url && c.on
+        }
+        (c, _) => c == Some(src) && current.is_on(src),
+    };
+    if !same {
         local.save(files)?;
         return Ok((0, false));
     }
@@ -1598,6 +1630,18 @@ impl Feed {
             ));
         }
         Ok(provider.cookie_header(host.into()))
+    }
+
+    /// Whether this device holds cookies for a site (its login may come from another device).
+    fn signed_in(&self, site: &Site) -> bool {
+        let provider = self.cookies.lock().unwrap().clone();
+        let host = url::Url::parse(&site.url)
+            .ok()
+            .and_then(|u| u.host_str().map(str::to_owned));
+        match (provider, host) {
+            (Some(p), Some(h)) => p.cookie_header(h).is_some_and(|c| !c.is_empty()),
+            _ => false,
+        }
     }
 
     /// Looks with this fetcher (the tests' recorded answers).
