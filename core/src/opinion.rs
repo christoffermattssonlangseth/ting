@@ -8,6 +8,8 @@
 //! | NRK Ytring | its Ytring feed | all (free) |
 //! | VG | the /nyheter/ links on vg.no/meninger | unless the page says `"isAccessibleForFree": false` |
 //! | Aftenposten | its Meninger feed | only pieces whose page says `"isAccessibleForFree": true` |
+//! | SvD | the pieces svd.se/ledare and svd.se/debatt mark as free | unless the page says `"isAccessibleForFree": false` |
+//! | Aftonbladet | its Ledare and Debatt feeds | all (free) |
 //! | Nature | its lists of Comment, World View and Editorial pieces | all (free) |
 //! | Science | its table of contents feed: Editorial, Perspective, Policy Forum, Expert Voices | all, marked "may need access" |
 //! | Cell | its current issue feed: the Leading Edge pieces (Commentary, Perspective, Preview, Voices, Editorial, Essay) | all, marked "may need access" |
@@ -91,6 +93,11 @@ pub const DI_RSS: &str = "https://www.di.se/rss";
 pub const NRK_FEED: &str = "https://www.nrk.no/ytring.rss";
 pub const VG_MENINGER: &str = "https://www.vg.no/meninger";
 pub const AFTENPOSTEN_FEED: &str = "https://www.aftenposten.no/rss/?kat=meninger";
+pub const SVD_LISTS: [&str; 2] = ["https://www.svd.se/ledare", "https://www.svd.se/debatt"];
+pub const AFTONBLADET_FEEDS: [&str; 2] = [
+    "https://rss.aftonbladet.se/rss2/small/pages/sections/ledare/",
+    "https://rss.aftonbladet.se/rss2/small/pages/sections/debatt/",
+];
 pub const NATURE_LISTS: [&str; 3] = [
     "https://www.nature.com/nature/articles?type=comment",
     "https://www.nature.com/nature/articles?type=world-view",
@@ -136,6 +143,8 @@ pub(crate) enum Source<'a> {
     Nrk,
     Vg,
     Aftenposten,
+    Svd,
+    Aftonbladet,
     Nature,
     Science,
     Cell,
@@ -143,13 +152,15 @@ pub(crate) enum Source<'a> {
 }
 
 impl<'a> Source<'a> {
-    pub const ALL: [Source<'static>; 9] = [
+    pub const ALL: [Source<'static>; 11] = [
         Source::Guardian,
         Source::Fokus,
         Source::Di,
         Source::Nrk,
         Source::Vg,
         Source::Aftenposten,
+        Source::Svd,
+        Source::Aftonbladet,
         Source::Nature,
         Source::Science,
         Source::Cell,
@@ -163,6 +174,8 @@ impl<'a> Source<'a> {
             Source::Nrk => "nrk",
             Source::Vg => "vg",
             Source::Aftenposten => "aftenposten",
+            Source::Svd => "svd",
+            Source::Aftonbladet => "aftonbladet",
             Source::Nature => "nature",
             Source::Science => "science",
             Source::Cell => "cell",
@@ -179,6 +192,8 @@ impl<'a> Source<'a> {
             Source::Nrk => "NRK Ytring",
             Source::Vg => "VG",
             Source::Aftenposten => "Aftenposten",
+            Source::Svd => "SvD",
+            Source::Aftonbladet => "Aftonbladet",
             Source::Nature => "Nature",
             Source::Science => "Science",
             Source::Cell => "Cell",
@@ -195,6 +210,8 @@ impl<'a> Source<'a> {
             Source::Nrk => "Columns, debate and comment",
             Source::Vg => "Free opinion pieces only",
             Source::Aftenposten => "Free comment, editorials, columns and debate only",
+            Source::Svd => "Free editorials and debate only (most are for subscribers)",
+            Source::Aftonbladet => "Editorials and debate",
             Source::Nature => "Comment, World View and editorials",
             Source::Science => {
                 "Editorials, Perspectives, Policy Forum, Expert Voices (may need access)"
@@ -218,6 +235,8 @@ impl<'a> Source<'a> {
             Source::Nrk => vec![NRK_FEED],
             Source::Vg => vec![VG_MENINGER],
             Source::Aftenposten => vec![AFTENPOSTEN_FEED],
+            Source::Svd => SVD_LISTS.to_vec(),
+            Source::Aftonbladet => AFTONBLADET_FEEDS.to_vec(),
             Source::Nature => NATURE_LISTS.to_vec(),
             Source::User(site) => vec![&site.list_url],
             Source::Science => vec![SCIENCE_FEED],
@@ -240,7 +259,7 @@ impl<'a> Source<'a> {
     fn pauses_on_refusal(self) -> bool {
         matches!(
             self,
-            Source::Di | Source::Vg | Source::Aftenposten | Source::User(_)
+            Source::Di | Source::Vg | Source::Aftenposten | Source::Svd | Source::User(_)
         )
     }
 }
@@ -628,6 +647,63 @@ pub fn parse_aftenposten(body: &[u8], url: &str) -> Option<Vec<Candidate>> {
     Some(out)
 }
 
+/// The pieces svd.se/ledare and svd.se/debatt mark as free (`data-track-access-level="Free"`), in
+/// page order, once each. Paid ones are never opened.
+pub fn parse_svd(page_html: &str, page_url: &str) -> Vec<Candidate> {
+    let kind = if page_url.contains("/debatt") {
+        "Debatt"
+    } else {
+        "Ledare"
+    };
+    let mut out: Vec<Candidate> = vec![];
+    for a in html::parse(page_html).root().all(|n| n.name() == "a") {
+        if a.attr("data-track-access-level") != Some("Free") {
+            continue;
+        }
+        let link = webmeta::clean_url(&join_url(page_url, a.attr("href").unwrap_or_default()));
+        if !link.starts_with("https://www.svd.se/a/") || out.iter().any(|c| c.link == link) {
+            continue;
+        }
+        out.push(Candidate {
+            title: collapse(a.attr("data-track-name").unwrap_or_default()),
+            link,
+            kind: kind.into(),
+            need: Need::Free,
+            ..Default::default()
+        });
+    }
+    out
+}
+
+/// Aftonbladet's Ledare and Debatt feeds; the link gives the kind (`/ledare/a/…`).
+pub fn parse_aftonbladet(body: &[u8], url: &str) -> Option<Vec<Candidate>> {
+    let feed = parse_feed(body, url)?;
+    Some(
+        feed.entries
+            .into_iter()
+            .filter_map(|e| {
+                let link = webmeta::clean_url(&e.link);
+                let path = link.strip_prefix("https://www.aftonbladet.se/")?;
+                let kind = match path.split_once("/a/")?.0 {
+                    "ledare" => "Ledare",
+                    "debatt" => "Debatt",
+                    _ => return None,
+                };
+                let title = collapse(&e.title);
+                (!title.is_empty()).then(|| Candidate {
+                    title,
+                    link,
+                    published: e.published,
+                    authors: e.authors,
+                    summary: e.summary,
+                    kind: kind.into(),
+                    ..Default::default()
+                })
+            })
+            .collect(),
+    )
+}
+
 /// Nature's list of Comment (World View, Editorial) pieces: each card's title, link, DOI
 /// (10.1038/d41586-…), kind, date, writers and summary.
 pub fn parse_nature(page_html: &str, page_url: &str) -> Vec<Candidate> {
@@ -776,10 +852,11 @@ pub fn read_page(page_html: &str, url: &str) -> PageInfo {
     let free = (!flags.is_empty()).then(|| flags.iter().all(|f| *f));
     let doc = html::parse(page_html);
     let meta = webmeta::page_meta_doc(&doc, url, "2000-01-01");
-    let title = re!(r"\s+[-|–]\s+(Fokus|Di|Dagens industri|VG|Aftenposten|Cell)$")
-        .replace(meta.title.trim(), "")
-        .trim()
-        .to_string();
+    let title =
+        re!(r"\s+[-|–]\s+(Fokus|Di|Dagens industri|VG|Aftenposten|SvD|Svenska Dagbladet|Cell)$")
+            .replace(meta.title.trim(), "")
+            .trim()
+            .to_string();
     let published = re!(r#""datePublished"\s*:\s*"([^"]+)""#)
         .captures(page_html)
         .and_then(|c| parse_date(&c[1]))
@@ -958,8 +1035,9 @@ fn open_pages(
         };
         let info = read_page(&String::from_utf8_lossy(&page.body), &c.link);
         let kept = match c.need {
-            // VG marks paid pieces false but omits the flag on free ones.
-            Need::Free if matches!(source, Source::Vg | Source::User(_)) => {
+            // VG marks paid pieces false but omits the flag on free ones (SvD, of the same house,
+            // has said which are free in its list).
+            Need::Free if matches!(source, Source::Vg | Source::Svd | Source::User(_)) => {
                 source.login() || info.free != Some(false)
             }
             Need::Free => info.free == Some(true),
@@ -1055,6 +1133,8 @@ fn look_at(source: Source, fetcher: &SiteFetcher<'_>, known: &Known) -> Look {
                     .collect(),
             ),
             Source::Aftenposten => parse_aftenposten(&p.body, &at),
+            Source::Svd => Some(parse_svd(&String::from_utf8_lossy(&p.body), &at)),
+            Source::Aftonbladet => parse_aftonbladet(&p.body, &at),
             Source::Nature => Some(parse_nature(&String::from_utf8_lossy(&p.body), &at)),
             Source::Science => parse_science(&p.body, &at),
             Source::Cell => parse_cell(&p.body, &at),
@@ -1083,7 +1163,9 @@ fn look_at(source: Source, fetcher: &SiteFetcher<'_>, known: &Known) -> Look {
             .cmp(&a.published.unwrap_or(i64::MIN))
     });
     let (cap, pause) = match source {
-        Source::Di | Source::Vg | Source::Aftenposten | Source::User(_) => (DI_CHECKS, DI_PAUSE),
+        Source::Di | Source::Vg | Source::Aftenposten | Source::Svd | Source::User(_) => {
+            (DI_CHECKS, DI_PAUSE)
+        }
         Source::Fokus => (FOKUS_CHECKS, FOKUS_PAUSE),
         _ => (CELL_CHECKS, CELL_PAUSE),
     };

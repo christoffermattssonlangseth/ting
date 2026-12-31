@@ -62,6 +62,8 @@ struct Net {
     pauses: Mutex<Vec<Duration>>,
 }
 
+const EMPTY_FEED: &str = r#"<rss version="2.0"><channel><title>Empty</title></channel></rss>"#;
+
 impl Net {
     fn new() -> Net {
         let mut pages = HashMap::new();
@@ -85,6 +87,11 @@ impl Net {
                 AFTENPOSTEN_LEDER_URL,
                 r#"<script type="application/ld+json">{"@type":"NewsArticle","isAccessibleForFree":true}</script>"#,
             ),
+            // (their own test has pieces for them)
+            (SVD_LISTS[0], "<html><body></body></html>"),
+            (SVD_LISTS[1], "<html><body></body></html>"),
+            (AFTONBLADET_FEEDS[0], EMPTY_FEED),
+            (AFTONBLADET_FEEDS[1], EMPTY_FEED),
             (NATURE_LISTS[0], NATURE),
             (
                 NATURE_LISTS[1],
@@ -571,7 +578,7 @@ fn looks_at_every_source() {
     assert_eq!(dates, sorted);
     assert_eq!(
         v.subtitle,
-        "The Guardian, Fokus, Di and 6 more · last 10 days"
+        "The Guardian, Fokus, Di and 8 more · last 10 days"
     );
     assert_eq!(v.items[0].when.as_deref(), Some("30 Dec (today)"));
     // the pages opened are remembered, kept or not
@@ -958,6 +965,71 @@ fn not_for_me_and_sources_off() {
 }
 
 #[test]
+fn swedish_papers_list_their_free_editorials_and_debate() {
+    let (h, _, _) = setup();
+    let net = Net::new();
+    for s in Source::ALL {
+        let on = matches!(s, Source::Svd | Source::Aftonbladet);
+        h.set_source(s.id().into(), on).unwrap();
+    }
+    net.set(
+        SVD_LISTS[0],
+        r#"<a href="https://www.svd.se/a/aa1/fri" data-track-access-level="Free" data-track-name="Fritt &amp; bra">x</a>
+        <a data-track-access-level="Free" href="https://www.svd.se/a/aa1/fri">again</a>
+        <a href="https://www.svd.se/a/bb2/betald" data-track-access-level="Paid" data-track-name="Betald">x</a>
+        <a href="https://www.svd.se/a/cc3/andrad" data-track-access-level="Free" data-track-name="Nu betald">x</a>
+        <a href="https://www.svd.se/a/dd4/tipsa">Tipsa oss</a>"#,
+        "",
+    );
+    let page = |extra: &str| {
+        format!(
+            r#"<html><title>Fritt</title><script type="application/ld+json">{{"@type":"NewsArticle",{extra}"datePublished":"2026-12-24T05:00:00Z"}}</script></html>"#
+        )
+    };
+    net.set("https://www.svd.se/a/aa1/fri", &page(""), "");
+    net.set(
+        "https://www.svd.se/a/cc3/andrad",
+        &page(r#""isAccessibleForFree":false,"#),
+        "",
+    );
+    net.set(
+        AFTONBLADET_FEEDS[1],
+        r#"<rss version="2.0"><channel><title>Debatt</title>
+        <item><title> En replik</title><link>https://www.aftonbladet.se/debatt/a/x1/en-replik?utm_medium=rss</link><pubDate>Thu, 24 Dec 2026 05:00:00 GMT</pubDate></item>
+        <item><title>Sport</title><link>https://www.aftonbladet.se/sportbladet/a/x2/sport</link><pubDate>Thu, 24 Dec 2026 05:00:00 GMT</pubDate></item>
+        <item><title> </title><link>https://www.aftonbladet.se/debatt/a/x3</link><pubDate>Thu, 24 Dec 2026 05:00:00 GMT</pubDate></item>
+        </channel></rss>"#,
+        "",
+    );
+    let r = h.run_with(&net, now(), CET).unwrap();
+    assert_eq!((r.found, r.problem), (2, None));
+    let v = h.view(now(), CET);
+    let svd = &of(&v, "svd")[0];
+    assert_eq!(
+        (svd.source.as_str(), svd.title.as_str()),
+        ("SvD", "Fritt & bra")
+    );
+    assert_eq!(svd.kind, "Ledare");
+    assert_eq!(svd.date, "2026-12-24");
+    assert_eq!(
+        net.calls("https://www.svd.se/a/bb2/betald"),
+        0,
+        "paid: never opened"
+    );
+    let ab = &of(&v, "aftonbladet")[0];
+    assert_eq!(ab.link, "https://www.aftonbladet.se/debatt/a/x1/en-replik");
+    assert_eq!(
+        (ab.title.as_str(), ab.kind.as_str()),
+        ("En replik", "Debatt")
+    );
+    assert_eq!(
+        net.calls_to("www.aftonbladet.se"),
+        0,
+        "its feed says enough"
+    );
+}
+
+#[test]
 fn norwegian_sources_round_trip_and_tag_their_pieces() {
     let (h, lib, files) = setup();
     let net = Net::new();
@@ -969,7 +1041,7 @@ fn norwegian_sources_round_trip_and_tag_their_pieces() {
         ("aftenposten", "Aftenposten", AFTENPOSTEN_FEED),
     ];
     let initial = h.view(now, CET);
-    assert_eq!(initial.sources.len(), 9);
+    assert_eq!(initial.sources.len(), 11);
     for (id, name, _) in sources {
         assert!(initial
             .sources

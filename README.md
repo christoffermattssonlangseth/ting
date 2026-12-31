@@ -11,7 +11,7 @@ A free iPhone, iPad and Mac reader for opinion pieces. A *ting* was the old Nors
 
 Ting gathers opinion pieces from newspapers and journals into one feed and opens them in a calm reading view. It shows free-to-read pieces by default.
 
-- **Sources:** The Guardian, Fokus, Dagens industri, NRK Ytring, VG, Aftenposten, Nature, Science and Cell. Turn each on or off.
+- **Sources:** The Guardian, Fokus, Dagens industri, NRK Ytring, VG, Aftenposten, SvD, Aftonbladet, Nature, Science and Cell. Turn each on or off.
 - **AI, in one tap:** AI as Normal Technology, One Useful Thing, Hyperdimensional and Tech Policy Press. Off until you turn the group on.
 - **Any other site:** add it by address. Ting finds its feed, or watches the page for new links.
 - **Your subscriptions:** sign in on the site's own page. Ting never sees the password; the site's cookies stay in the device's Keychain.

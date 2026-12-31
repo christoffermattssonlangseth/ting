@@ -12,7 +12,7 @@ struct SourcesView: View {
             Section {
                 ForEach(builtIns) { s in toggle(s) }
             } header: { Text("Sources") } footer: {
-                Text("Looked at once a day at your morning time, and when you refresh. Only free pieces are listed from Fokus, Di, VG and Aftenposten. Science and Cell pieces may need your institution’s access.")
+                Text("Looked at once a day at your morning time, and when you refresh. Only free pieces are listed from Fokus, Di, VG, Aftenposten and SvD. Science and Cell pieces may need your institution’s access.")
             }
             if !center.groups.isEmpty {
                 Section {
