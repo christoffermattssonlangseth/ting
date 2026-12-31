@@ -29,11 +29,13 @@ struct TingApp: App {
 struct RootView: View {
     enum Place: Hashable { case library, piece(String) }
     @State private var path: [Place] = []
+    /// The one source the feed shows; all at each launch.
+    @State private var sourceID: String?
     @ObservedObject private var playing = NowPlaying.shared
 
     var body: some View {
         NavigationStack(path: $path) {
-            FeedList(read: { id in path = [.piece(id)] }, library: { path = [.library] })
+            FeedList(read: { id in path = [.piece(id)] }, library: { path = [.library] }, sourceID: $sourceID)
                 .navigationDestination(for: Place.self) { place in
                     switch place {
                     case .library: LibraryView { id in path.append(.piece(id)) }

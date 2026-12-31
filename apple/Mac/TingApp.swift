@@ -34,11 +34,13 @@ struct RootView: View {
     @State private var reading: String?
     /// Beside the piece: the Library instead of the feed.
     @State private var library = false
+    /// The one source the feed shows; all at each launch.
+    @State private var sourceID: String?
 
     var body: some View {
         NavigationSplitView {
             Group {
-                if library { LibraryView { reading = $0 } } else { FeedList(read: { reading = $0 }) }
+                if library { LibraryView { reading = $0 } } else { FeedList(read: { reading = $0 }, sourceID: $sourceID) }
             }
                 .safeAreaInset(edge: .top, spacing: 0) {
                     Picker("Show", selection: $library) {

@@ -9,10 +9,17 @@ struct FeedList: View {
     var read: (String) -> Void
     /// Opens the Library (iPhone, iPad; the Mac has it beside the feed).
     var library: (() -> Void)?
+    /// The one source shown (its id), nil for all. Only what is shown: every source that is on is
+    /// still looked at. Kept by the window, as the Mac's Library takes the feed's place.
+    @Binding var sourceID: String?
     @State private var sources = false
     @State private var settings = false
 
+    private var enabled: [OpinionSourceView] { center.view?.sources.filter(\.on) ?? [] }
+
     var body: some View {
+        let selected = enabled.first { $0.id == sourceID }
+        let shown = (center.view?.items ?? []).filter { selected == nil || $0.sourceId == selected?.id }
         List {
             if let p = center.startProblem {
                 Text(p).foregroundStyle(.orange)
@@ -30,9 +37,13 @@ struct FeedList: View {
                         .padding(.vertical, 4)
                     }
                 }
-                if v.items.isEmpty {
+                if shown.isEmpty {
                     Section {
-                        if !v.sources.contains(where: \.on) {
+                        if let selected {
+                            Text(center.running ? "Looking for the latest pieces…"
+                                 : "No pieces from \(selected.name) in the last ten days.")
+                                .font(.callout).foregroundStyle(.secondary)
+                        } else if !v.sources.contains(where: \.on) {
                             Text("Every source is off.").font(.callout).foregroundStyle(.secondary)
                             Button("Choose Sources…") { sources = true }.buttonStyle(.borderless).tint(.ting)
                         } else {
@@ -42,7 +53,7 @@ struct FeedList: View {
                         }
                     }
                 }
-                let (today, earlier) = Self.split(v.items)
+                let (today, earlier) = Self.split(shown)
                 if !today.isEmpty {
                     Section {
                         ForEach(today) { FeedRowLink(item: $0, read: read) }
@@ -52,7 +63,7 @@ struct FeedList: View {
                     Section {
                         ForEach(earlier) { FeedRowLink(item: $0, read: read) }
                     } header: { Text("Earlier") } footer: {
-                        Text("Each piece comes straight from its site; Ting asks no other service. \(v.subtitle).")
+                        Text("Each piece comes straight from its site; Ting asks no other service.\(selected == nil ? " \(v.subtitle)." : "")")
                     }
                 }
             } else if center.startProblem == nil {
@@ -67,6 +78,13 @@ struct FeedList: View {
         .listStyle(.insetGrouped)
         #endif
         .refreshable { await center.run() }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if enabled.count > 1 { SourceFilter(sourceID: $sourceID, enabled: enabled, items: center.view?.items ?? []) }
+        }
+        // the source shown was turned off or removed, here or on another device
+        .onChange(of: enabled.map(\.id)) { _, ids in
+            if let id = sourceID, !ids.contains(id) { sourceID = nil }
+        }
         .safeAreaInset(edge: .bottom) {
             if let item = center.dismissed.last {
                 UndoBar(text: "Hidden: “\(item.title)”", id: item.key) { center.undoDismiss() } done: { center.dismissed = [] }
@@ -154,6 +172,56 @@ private struct FeedRowLink: View {
     private func open() {
         Task { if let id = await center.prepare(item) { read(id) } }
     }
+}
+
+/// Above the feed: which source is shown, all or one, each with how many pieces it has.
+struct SourceFilter: View {
+    @Binding var sourceID: String?
+    let enabled: [OpinionSourceView]
+    let items: [OpinionItemView]
+
+    var body: some View {
+        let counts = Dictionary(grouping: items, by: \.sourceId).mapValues(\.count)
+        let selected = enabled.first { $0.id == sourceID }
+        let name = selected?.name ?? "All Sources"
+        let count = selected.map { counts[$0.id] ?? 0 } ?? items.count
+        HStack(spacing: 8) {
+            Menu {
+                Picker("Show pieces from", selection: $sourceID) {
+                    Text("All Sources (\(items.count))").tag(String?.none)
+                    ForEach(enabled) { s in
+                        Text("\(s.name) (\(counts[s.id] ?? 0))").tag(Optional(s.id))
+                    }
+                }
+                .pickerStyle(.inline)
+            } label: {
+                Label("\(name) (\(count))", systemImage: selected == nil ? "line.3.horizontal.decrease.circle"
+                      : "line.3.horizontal.decrease.circle.fill")
+                    .font(.subheadline.weight(.medium))
+                    .frame(maxWidth: .infinity, minHeight: Self.height, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Show pieces from")
+            .accessibilityValue("\(name), \(count) pieces")
+            if selected != nil {
+                Button { sourceID = nil } label: {
+                    Text("Show All").font(.subheadline).frame(minHeight: Self.height).contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Show all sources")
+            }
+        }
+        .tint(.ting)
+        .padding(.horizontal, 20)
+        .background(.bar)
+        .overlay(alignment: .bottom) { Divider() }
+    }
+
+    #if os(iOS)
+    private static let height: CGFloat = 44
+    #else
+    private static let height: CGFloat = 30
+    #endif
 }
 
 /// What was just taken away, with Undo, for a few seconds.
