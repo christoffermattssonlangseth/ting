@@ -37,7 +37,7 @@ struct FeedList: View {
                             Button("Choose Sources…") { sources = true }.buttonStyle(.borderless).tint(.ting)
                         } else {
                             Text(center.running ? "Looking for the latest pieces…"
-                                 : v.lastRun == nil ? "Pull down to look for the latest pieces." : "No new pieces in the last ten days.")
+                                 : v.lastRun == nil ? Self.howToLook : "No new pieces in the last ten days.")
                                 .font(.callout).foregroundStyle(.secondary)
                         }
                     }
@@ -114,6 +114,12 @@ struct FeedList: View {
         }
         #endif
     }
+
+    #if os(iOS)
+    private static let howToLook = "Pull down to look for the latest pieces."
+    #else
+    private static let howToLook = "Choose Refresh to look for the latest pieces."
+    #endif
 
     /// Published today (local date) and the rest.
     static func split(_ items: [OpinionItemView]) -> ([OpinionItemView], [OpinionItemView]) {

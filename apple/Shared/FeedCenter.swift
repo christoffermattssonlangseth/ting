@@ -160,12 +160,15 @@ final class FeedCenter: ObservableObject {
         reload()
     }
 
-    /// A ready-made group of sites on or off; turned on, its pieces are looked for at once (after a
-    /// look already going on, which doesn't know its sites).
+    /// A ready-made group of sites on or off; turned on, its pieces are looked for at once.
     func setGroup(_ id: String, on: Bool) {
         do { try feed?.setGroup(id: id, on: on) } catch { NSLog("Ting: the group %@: %@", id, "\(error)") }
         reload()
-        guard on else { return }
+        if on { runAfterCurrent() }
+    }
+
+    /// A look now, or right after the one going on, which began without what just changed.
+    private func runAfterCurrent() {
         Task {
             while running { try? await Task.sleep(for: .milliseconds(500)) }
             await run()
@@ -181,7 +184,7 @@ final class FeedCenter: ObservableObject {
         do {
             let site = try await Task.detached { try feed.addSite(url: u) }.value
             reload()
-            Task { await run() }
+            runAfterCurrent()
             return .success(site)
         } catch { return .failure(error) }
     }
@@ -197,7 +200,7 @@ final class FeedCenter: ObservableObject {
         guard CookieJar.shared.save(cookies, for: site.id) else { return false }
         try? feed?.setLogin(id: site.id, login: true)
         reload()
-        Task { await run() }
+        runAfterCurrent()
         return true
     }
 
@@ -223,8 +226,11 @@ final class FeedCenter: ObservableObject {
 
     /// The last piece dismissed back at its place.
     func undoDismiss() {
-        guard let item = dismissed.popLast() else { return }
-        do { try feed?.undoDismiss(key: item.key) } catch { NSLog("Ting: Undo: %@", "\(error)") }
+        guard let item = dismissed.last else { return }
+        do {
+            try feed?.undoDismiss(key: item.key)
+            dismissed.removeLast()
+        } catch { NSLog("Ting: Undo: %@", "\(error)") }
         reload()
     }
 
