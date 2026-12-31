@@ -1134,6 +1134,19 @@ fn when(r: &OpinionItem) -> i64 {
 
 /// Puts new pieces in the list (newest first), drops what is past the window, and remembers
 /// them as offered.
+/// Newest first, pieces of the same moment in the sources' order, whichever answered first (and
+/// none of a source that is gone).
+fn sort(s: &mut OpinionState) {
+    let order: HashMap<String, usize> = s
+        .sources()
+        .enumerate()
+        .map(|(i, src)| (src.id().to_owned(), i))
+        .collect();
+    s.items.retain(|r| order.contains_key(&r.source));
+    s.items
+        .sort_by_key(|r| (std::cmp::Reverse(when(r)), order[&r.source]));
+}
+
 fn merge(s: &mut OpinionState, add: Vec<OpinionItem>, now: i64) -> u32 {
     let mut have: HashSet<String> = s.items.iter().map(|r| r.key.clone()).collect();
     let shown: HashSet<String> = s.shown.iter().cloned().collect();
@@ -1149,16 +1162,8 @@ fn merge(s: &mut OpinionState, add: Vec<OpinionItem>, now: i64) -> u32 {
         s.items.push(r);
     }
     let cutoff = now - WINDOW_DAYS * time::DAY_MS;
-    // pieces of the same moment in the sources' order, whichever answered first
-    let order: HashMap<String, usize> = s
-        .sources()
-        .enumerate()
-        .map(|(i, src)| (src.id().to_owned(), i))
-        .collect();
-    s.items
-        .retain(|r| when(r) >= cutoff && order.contains_key(&r.source));
-    s.items
-        .sort_by_key(|r| (std::cmp::Reverse(when(r)), order[&r.source]));
+    s.items.retain(|r| when(r) >= cutoff);
+    sort(s);
     let mut per: HashMap<String, usize> = HashMap::new();
     s.items.retain(|r| {
         let n = per.entry(r.source.clone()).or_default();
@@ -1385,23 +1390,35 @@ fn save_look(
     Ok((found, true))
 }
 
-/// Whether a look is due: once a day at the morning time (a phone leaves the first two hours to a
-/// computer). Not before the list's first look, which opening it starts.
-pub fn is_due(files: &Files, now: i64, tz_min: i32, phone: bool) -> bool {
+/// Whether a look is due: once a day at the morning time, on whichever device is opened first. Not
+/// before the list's first look, which opening it starts.
+pub fn is_due(files: &Files, now: i64, tz_min: i32) -> bool {
     let s = read(files);
     if !s.sources().any(|x| s.is_on(x)) {
         return false;
     }
     let Some(last) = s.last_run else { return false };
-    let due = ForYouState::default().last_morning(now, tz_min);
-    last < due && !(phone && now < due + 2 * time::HOUR_MS)
+    last < ForYouState::default().last_morning(now, tz_min)
 }
 
 // ---- feedback ----
 
-/// Not for Me: off the list (and never offered again).
-pub fn dismiss(files: &Files, key: &str) -> Result<()> {
-    change(files, |s| s.items.retain(|r| r.key != key))
+/// Not for Me: off the list (and never offered again). The piece taken off, to undo it with.
+pub fn dismiss(files: &Files, key: &str) -> Result<Option<OpinionItem>> {
+    change(files, |s| {
+        let at = s.items.iter().position(|r| r.key == key)?;
+        Some(s.items.remove(at))
+    })
+}
+
+/// Undo of Not for Me: the piece back at its place in the list.
+fn undismiss(files: &Files, item: OpinionItem) -> Result<()> {
+    change(files, |s| {
+        if !s.items.iter().any(|r| r.key == item.key) {
+            s.items.push(item);
+            sort(s);
+        }
+    })
 }
 
 /// A source on or off. Off, its pieces are kept but not shown, and it isn't asked; on again, its
@@ -1610,6 +1627,8 @@ pub struct Feed {
     lock: Mutex<()>,
     running: AtomicBool,
     cookies: Mutex<Option<Arc<dyn CookieSource>>>,
+    /// Pieces dismissed since the app started, for Undo.
+    dismissed: Mutex<Vec<OpinionItem>>,
 }
 
 impl Feed {
@@ -1665,6 +1684,7 @@ impl Feed {
             files: Files::new(library_dir, local_dir),
             lock: Mutex::new(()),
             running: AtomicBool::new(false),
+            dismissed: Mutex::new(Vec::new()),
             cookies: Mutex::new(None),
         })
     }
@@ -1689,9 +1709,9 @@ impl Feed {
         set_source(&self.files, &id, on)
     }
 
-    /// `phone`: leave the first two hours after the morning time to a computer.
-    pub fn is_due(&self, now_ms: i64, tz_min: i32, phone: bool) -> bool {
-        is_due(&self.files, now_ms, tz_min, phone)
+    /// Whether the day's look, from 07:00 local time, is still to be made.
+    pub fn is_due(&self, now_ms: i64, tz_min: i32) -> bool {
+        is_due(&self.files, now_ms, tz_min)
     }
 
     /// Refresh now. Added sites, Di, VG and Aftenposten check pages three seconds apart.
@@ -1699,9 +1719,24 @@ impl Feed {
         self.run_with(&NetFetcher, now_ms, tz_min)
     }
 
+    /// Not for Me: off the list for good, unless undone.
     pub fn dismiss(&self, key: String) -> Result<()> {
         let _g = self.lock.lock().unwrap();
-        dismiss(&self.files, &key)
+        if let Some(item) = dismiss(&self.files, &key)? {
+            self.dismissed.lock().unwrap().push(item);
+        }
+        Ok(())
+    }
+
+    /// Puts back a piece dismissed since the app started. Nothing happens for another.
+    pub fn undo_dismiss(&self, key: String) -> Result<()> {
+        let _g = self.lock.lock().unwrap();
+        let mut dismissed = self.dismissed.lock().unwrap();
+        if let Some(at) = dismissed.iter().position(|r| r.key == key) {
+            undismiss(&self.files, dismissed[at].clone())?;
+            dismissed.remove(at);
+        }
+        Ok(())
     }
 
     /// Tag the newly added library item with its source.

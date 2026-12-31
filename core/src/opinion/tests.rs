@@ -512,7 +512,7 @@ fn looks_at_every_source() {
     let (h, _, files) = setup();
     let net = Net::new();
     // never looked: not due until the list is first opened
-    assert!(!h.is_due(now(), CET, false));
+    assert!(!h.is_due(now(), CET));
     let r = h.run_with(&net, now(), CET).unwrap();
     assert!(r.ran && !r.failed, "{r:?}");
     assert_eq!(r.problem, None);
@@ -894,6 +894,33 @@ fn failures_are_said_and_the_look_stays_due() {
 }
 
 #[test]
+fn not_for_me_can_be_undone() {
+    let (h, _, _) = setup();
+    let net = Net::new();
+    h.run_with(&net, now(), CET).unwrap();
+    let keys = || -> Vec<String> {
+        let v = h.view(now(), CET);
+        v.items.into_iter().map(|x| x.key).collect()
+    };
+    let before = keys();
+    let (a, b) = (before[1].clone(), before[2].clone());
+    h.dismiss(a.clone()).unwrap();
+    h.dismiss(b.clone()).unwrap();
+    assert_eq!(keys().len(), before.len() - 2);
+    // a look in between doesn't bring them back, and doesn't stop Undo
+    h.run_with(&net, now(), CET).unwrap();
+    assert_eq!(keys().len(), before.len() - 2);
+    h.undo_dismiss(b.clone()).unwrap();
+    assert!(keys().contains(&b) && !keys().contains(&a));
+    h.undo_dismiss(a.clone()).unwrap();
+    assert_eq!(keys(), before, "each at its old place");
+    // twice, or a piece never dismissed: nothing
+    h.undo_dismiss(a).unwrap();
+    h.undo_dismiss("nothing".into()).unwrap();
+    assert_eq!(keys(), before);
+}
+
+#[test]
 fn not_for_me_and_sources_off() {
     let (h, _, files) = setup();
     let net = Net::new();
@@ -927,7 +954,7 @@ fn not_for_me_and_sources_off() {
         h.set_source(s.id().into(), false).unwrap();
     }
     assert!(!h.run_with(&net, now(), CET).unwrap().ran);
-    assert!(!h.is_due(now() + 2 * time::DAY_MS, CET, false));
+    assert!(!h.is_due(now() + 2 * time::DAY_MS, CET));
 }
 
 #[test]
@@ -1065,14 +1092,11 @@ fn due_once_a_day_after_the_first_look() {
     assert!(!files.state_path().exists());
     // 2026-12-24T12:00Z is 13:00 here: today's morning look is done once it has looked
     h.run_with(&net, now(), CET).unwrap();
-    assert!(!h.is_due(now() + time::HOUR_MS, CET, false));
+    assert!(!h.is_due(now() + time::HOUR_MS, CET));
     // tomorrow at 07:00 here (06:00Z)
     let tomorrow = at("2026-12-25T06:00:00Z");
-    assert!(!h.is_due(tomorrow - 60_000, CET, false));
-    assert!(h.is_due(tomorrow, CET, false));
-    // a phone leaves the first two hours to a computer
-    assert!(!h.is_due(tomorrow + time::HOUR_MS, CET, true));
-    assert!(h.is_due(tomorrow + 2 * time::HOUR_MS, CET, true));
+    assert!(!h.is_due(tomorrow - 60_000, CET));
+    assert!(h.is_due(tomorrow, CET));
 }
 
 #[test]
@@ -1137,7 +1161,7 @@ fn add_site_discovers_alternate_and_tags_only_free_articles() {
     assert_eq!(item.title, "Free");
     assert_eq!(item.source, site.name);
     assert!(!item.subscription);
-    assert!(feed.is_due(now() + time::DAY_MS, CET, false));
+    assert!(feed.is_due(now() + time::DAY_MS, CET));
     let paper = feed
         .lib
         .add_paper(

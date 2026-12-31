@@ -29,6 +29,8 @@ final class FeedCenter: ObservableObject {
     /// Goes up when the library changed (a piece kept, put in Later, removed; the other device's
     /// changes): the Library screen reads it again.
     @Published private(set) var libraryChanges = 0
+    /// Pieces just dismissed, the last one last (while the feed offers Undo).
+    @Published var dismissed: [OpinionItemView] = []
     /// A highlight to show in its piece once that is open (tapped in the Library).
     @Published private(set) var revealing: (paper: String, highlight: String)?
 
@@ -109,18 +111,13 @@ final class FeedCenter: ObservableObject {
 
     // MARK: Looking
 
-    /// Once a day at the morning time (a phone leaves the first two hours to a computer).
+    /// Once a day, from 07:00, on whichever device is opened first.
     func runIfDue() async {
         guard let feed else { return }
         refreshFromCloud()
         // no look has been finished yet (the app was left during the first): again
         if view != nil, view?.lastRun == nil { await run(); return }
-        #if os(iOS)
-        let phone = true
-        #else
-        let phone = false
-        #endif
-        if feed.isDue(nowMs: Self.nowMs, tzMin: Self.tz, phone: phone) { await run() } else { reload() }
+        if feed.isDue(nowMs: Self.nowMs, tzMin: Self.tz) { await run() } else { reload() }
     }
 
     /// Looks at every source now, off the main thread. The core saves each source's pieces when it
@@ -215,8 +212,19 @@ final class FeedCenter: ObservableObject {
 
     // MARK: Pieces
 
+    /// Not for Me: off the list, with Undo for a while.
     func dismiss(_ item: OpinionItemView) {
-        try? feed?.dismiss(key: item.key)
+        do {
+            try feed?.dismiss(key: item.key)
+            dismissed.append(item)
+        } catch { NSLog("Ting: Not for Me: %@", "\(error)") }
+        reload()
+    }
+
+    /// The last piece dismissed back at its place.
+    func undoDismiss() {
+        guard let item = dismissed.popLast() else { return }
+        do { try feed?.undoDismiss(key: item.key) } catch { NSLog("Ting: Undo: %@", "\(error)") }
         reload()
     }
 

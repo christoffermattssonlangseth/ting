@@ -67,6 +67,11 @@ struct FeedList: View {
         .listStyle(.insetGrouped)
         #endif
         .refreshable { await center.run() }
+        .safeAreaInset(edge: .bottom) {
+            if let item = center.dismissed.last {
+                UndoBar(text: "Hidden: “\(item.title)”", id: item.key) { center.undoDismiss() } done: { center.dismissed = [] }
+            }
+        }
         .navigationTitle("Ting")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -142,6 +147,30 @@ private struct FeedRowLink: View {
 
     private func open() {
         Task { if let id = await center.prepare(item) { read(id) } }
+    }
+}
+
+/// What was just taken away, with Undo, for a few seconds.
+struct UndoBar: View {
+    let text: String
+    let id: String
+    let undo: () -> Void
+    /// The time to undo it is over.
+    let done: () -> Void
+
+    var body: some View {
+        HStack {
+            Text(text).lineLimit(1)
+            Spacer()
+            Button("Undo", action: undo).fontWeight(.semibold)
+        }
+        .font(.callout).padding(.horizontal, 16).padding(.vertical, 10)
+        .background(.regularMaterial, in: Capsule())
+        .padding(.horizontal, 12).padding(.bottom, 8)
+        .task(id: id) {
+            try? await Task.sleep(for: .seconds(8))
+            if !Task.isCancelled { done() }
+        }
     }
 }
 
