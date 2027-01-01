@@ -26,6 +26,11 @@ final class FeedCenter: ObservableObject {
     /// Pieces being made ready to read (by key), and why one couldn't be.
     @Published private(set) var opening: Set<String> = []
     @Published var problem: [String: String] = [:]
+    /// Pieces whose site gives Ting no text (Science asks every app to prove it is a browser): Read
+    /// shows their own page. Until Ting is started again, as a site may change.
+    private(set) var onSiteOnly: Set<String> = []
+    /// The page shown in Ting (iPhone, iPad).
+    @Published var page: SitePage?
     /// Goes up when the library changed (a piece kept, put in Later, removed; the other device's
     /// changes): the Library screen reads it again.
     @Published private(set) var libraryChanges = 0
@@ -250,6 +255,7 @@ final class FeedCenter: ObservableObject {
         guard let lib, let feed, !opening.contains(item.key) else { return nil }
         if let id = libraryID(item), lib.paper(id: id)?.hasEpub == true { return id }
         problem[item.key] = nil
+        if onSiteOnly.contains(item.key) { return nil }
         // found by another device that is signed in; here the page would come cut short
         if item.subscription, cookie(item) == nil {
             problem[item.key] = "For subscribers: sign in to \(item.source) on this device (in Sources) to read it here."
@@ -280,14 +286,14 @@ final class FeedCenter: ObservableObject {
         try? await Task.detached { try feed.filed(key: key, id: id) }.value
         reload()
         guard lib.paper(id: id)?.hasEpub == true else {
-            problem[item.key] = Self.tooLittle
+            if SitePage(item) != nil { onSiteOnly.insert(item.key) } else { problem[item.key] = Self.tooLittle }
             return nil
         }
         libraryChanges += 1
         return id
     }
 
-    private static let tooLittle = "Too little text on the page for a reading view. Open it in your browser."
+    private static let tooLittle = "Too little text on the page for a reading view."
 
     /// The piece in the library and ready to read, if it is.
     func kept(_ item: OpinionItemView) -> Paper? {
@@ -300,7 +306,11 @@ final class FeedCenter: ObservableObject {
     /// Fetches the piece now and keeps it in Later: on this device to read without a network, and
     /// in the library after the feed has dropped it.
     func later(_ item: OpinionItemView) async {
-        if let id = await prepare(item) { setLater(id, true) }
+        if let id = await prepare(item) {
+            setLater(id, true)
+        } else if onSiteOnly.contains(item.key) {
+            problem[item.key] = "\(item.source) doesn’t give Ting this piece’s text, so it can’t be kept for later. Read opens it on the site."
+        }
     }
 
     func setLater(_ id: String, _ on: Bool) {

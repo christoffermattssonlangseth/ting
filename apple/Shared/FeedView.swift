@@ -143,6 +143,9 @@ struct FeedList: View {
             #endif
         }
         #if os(iOS)
+        .fullScreenCover(item: $center.page) { p in
+            SitePageView(url: p.url) { center.page = nil }.ignoresSafeArea()
+        }
         .sheet(isPresented: $settings) {
             NavigationStack {
                 SettingsView()
@@ -172,6 +175,7 @@ struct FeedList: View {
 /// A row that reads its piece when tapped (iPhone, iPad) or double-clicked (Mac).
 private struct FeedRowLink: View {
     @ObservedObject private var center = FeedCenter.shared
+    @Environment(\.openURL) private var openURL
     let item: OpinionItemView
     let read: (String) -> Void
 
@@ -189,7 +193,17 @@ private struct FeedRowLink: View {
     }
 
     private func open() {
-        Task { if let id = await center.prepare(item) { read(id) } }
+        Task {
+            if let id = await center.prepare(item) {
+                read(id)
+            } else if center.onSiteOnly.contains(item.key), let page = SitePage(item) {
+                #if os(iOS)
+                center.page = page
+                #else
+                openURL(page.url)
+                #endif
+            }
+        }
     }
 }
 
@@ -329,7 +343,7 @@ struct FeedRow: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Text(item.source).font(.caption.weight(.semibold)).foregroundStyle(Color.ting)
-                if let w = item.when { Text(w).font(.caption).foregroundStyle(.secondary) }
+                if let w = item.when { Text(w).font(.caption).foregroundStyle(.secondary).layoutPriority(1) }
                 if item.subscription {
                     Text("Subscription")
                         .font(.caption2.weight(.medium)).foregroundStyle(.secondary)
@@ -337,8 +351,14 @@ struct FeedRow: View {
                         .background(Capsule().strokeBorder(.secondary.opacity(0.5)))
                         .help("From a site you signed in to")
                 } else if item.mayNeedAccess {
-                    Label("May need access", systemImage: "lock")
+                    // not a Label: a list row spreads one out and starts its separator there
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 3) { Image(systemName: "lock"); Text("May need access") }
+                        Image(systemName: "lock")
+                    }
                         .font(.caption2).foregroundStyle(.secondary)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("May need access")
                         .help("A subscription or your institution’s access may be needed to read it")
                 }
             }
