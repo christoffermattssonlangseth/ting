@@ -25,6 +25,18 @@ struct FeedList: View {
                 Text(p).foregroundStyle(.orange)
             }
             if let v = center.view {
+                #if os(iOS)
+                // in the list, not pinned: a pinned bar fills the title's and the spinner's space too
+                if enabled.count > 1 {
+                    Section {
+                        SourceFilter(sourceID: $sourceID, enabled: enabled, items: v.items)
+                            .listRowInsets(EdgeInsets())
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                    }
+                    .listSectionSpacing(.compact)
+                }
+                #endif
                 if let p = center.lookProblem ?? (center.running ? nil : v.problem) {
                     Section {
                         VStack(alignment: .leading, spacing: 6) {
@@ -78,9 +90,16 @@ struct FeedList: View {
         .listStyle(.insetGrouped)
         #endif
         .refreshable { await center.run() }
+        #if os(macOS)
         .safeAreaInset(edge: .top, spacing: 0) {
-            if enabled.count > 1 { SourceFilter(sourceID: $sourceID, enabled: enabled, items: center.view?.items ?? []) }
+            if enabled.count > 1 {
+                SourceFilter(sourceID: $sourceID, enabled: enabled, items: center.view?.items ?? [])
+                    .padding(.horizontal, 20)
+                    .background(.bar)
+                    .overlay(alignment: .bottom) { Divider() }
+            }
         }
+        #endif
         // the source shown was turned off or removed, here or on another device
         .onChange(of: enabled.map(\.id)) { _, ids in
             if let id = sourceID, !ids.contains(id) { sourceID = nil }
@@ -195,12 +214,27 @@ struct SourceFilter: View {
                 }
                 .pickerStyle(.inline)
             } label: {
+                #if os(iOS)
+                HStack(spacing: 6) {
+                    Text(name).fontWeight(.medium).lineLimit(1)
+                    Text("\(count)").foregroundStyle(.secondary).monospacedDigit()
+                    Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                }
+                .font(.subheadline)
+                .foregroundStyle(selected == nil ? Color.primary : Color.ting)
+                .padding(.horizontal, 14).padding(.vertical, 8)
+                .background(Color(uiColor: .secondarySystemGroupedBackground), in: Capsule())
+                .frame(minHeight: Self.height)
+                .contentShape(Rectangle())
+                #else
                 Label("\(name) (\(count))", systemImage: selected == nil ? "line.3.horizontal.decrease.circle"
                       : "line.3.horizontal.decrease.circle.fill")
                     .font(.subheadline.weight(.medium))
                     .frame(maxWidth: .infinity, minHeight: Self.height, alignment: .leading)
                     .contentShape(Rectangle())
+                #endif
             }
+            .buttonStyle(.borderless)
             .accessibilityLabel("Show pieces from")
             .accessibilityValue("\(name), \(count) pieces")
             if selected != nil {
@@ -210,11 +244,11 @@ struct SourceFilter: View {
                 .buttonStyle(.borderless)
                 .accessibilityLabel("Show all sources")
             }
+            #if os(iOS)
+            Spacer(minLength: 0)
+            #endif
         }
         .tint(.ting)
-        .padding(.horizontal, 20)
-        .background(.bar)
-        .overlay(alignment: .bottom) { Divider() }
     }
 
     #if os(iOS)
